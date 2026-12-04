@@ -14,13 +14,15 @@ public:
     // scanout. `smooth`: filtered scaling, else each pixel a block. `status` (may be empty) is drawn
     // one pixel for one at `status_at`'s corner.
     virtual void show(void* window,const DisplayFrame* frame,Rect at,unsigned client_width,unsigned client_height,bool smooth,
-                      const DisplayFrame& status,Rect status_at)=0;
+                      const DisplayFrame& status,Rect status_at,const DisplayFrame& extra={},Rect extra_at={})=0;
     // The next picture shown is presented no earlier than `at` (a picture scheduled a field ahead, while the
     // game goes on). Presenters that show at once ignore it.
     virtual void presentAt(std::chrono::steady_clock::time_point) {}
     // The pictures shown from now on come from a run not held at the game's pace (fast forward, fast loading):
     // presented as soon as they are ready, with nothing about their timing kept for the paced ones.
     virtual void freeRun(bool) {}
+    // How many pictures went out to the display so far (the frame rate shown counts these); 0: not counted.
+    virtual unsigned long long presentedCount() const {return 0;}
     // The last picture presented again with another status line (the game stands still and the line says why).
     // False when there is none or a newer picture is on its way.
     virtual bool showAgain(const DisplayFrame& /*status*/) {return false;}

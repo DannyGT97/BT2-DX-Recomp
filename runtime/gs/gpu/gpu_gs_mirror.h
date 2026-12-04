@@ -29,6 +29,8 @@
 
 class GpuGsMirror {
 public:
+    void setSuperSampling(unsigned samples) {const auto hold=use();gpu_.setSuperSampling(samples);} // Between two frames (a flip's end).
+    void refreshNativePasses() {gpu_.refreshNativePasses();} // The native passes on or off again from the live settings (host/live_flags.h).
     void attach(GsCommandSink& cpu,unsigned super_sampling=1);
     // A second renderer on `primary`'s device fed by `cpu` (the in-between pictures of 60 fps battles). Its
     // GS thread has thread index 1, and so must the one thread that makes its other calls
@@ -44,6 +46,8 @@ public:
     void holdPicture(unsigned slot) {const auto hold=use();gpu_.holdPicture(slot);} // gpu_gs_backend.h
     GsRenderThread::Totals renderThreadTotals() {return thread_?thread_->totals():GsRenderThread::Totals{};} // The GS thread's time.
     // The window shows `source`'s held picture `slot` (null source: this renderer's; slot -1: the last scanout).
+    void freeze(unsigned slot) {gpu_.freeze(slot);}
+    void unfreeze() {gpu_.unfreeze();}
     void showHeld(const GpuGsMirror* source,int slot) {gpu_.showHeld(source?&source->gpu_:nullptr,slot);}
     // From `source`'s thread, without pausing this renderer: GpuGsBackend::presentPictureOf.
     bool presentPictureOf(const GpuGsMirror& source,std::chrono::steady_clock::duration after) {return gpu_.presentPictureOf(source.gpu_,after);}

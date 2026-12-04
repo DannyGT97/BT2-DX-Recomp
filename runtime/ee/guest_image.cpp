@@ -12,6 +12,7 @@ constexpr std::uint32_t ram_size=32*1024*1024;
 // and the modified "Dragon Ball Z Budokai Tenkaichi 2 DX V1.04" (same size, different hash; see README-DX.md).
 constexpr std::uint32_t executable_size=2675936;
 constexpr std::uint64_t executable_hashes[]={0xC352CFE3D195477Eull,0x1038486799C6F54Aull};
+bool modified_disc=false; // The last disc checked is the modified (DX) one.
 constexpr const char* wrong_disc="This disc image is not Dragon Ball Z: Budokai Tenkaichi 2 (USA, SLUS-21441)";
 
 std::uint32_t le32(std::span<const std::uint8_t> b,std::size_t at) {
@@ -37,8 +38,11 @@ std::vector<std::uint8_t> gameExecutableFromDisc(const std::string& disc_path) {
     std::uint64_t hash=0xCBF29CE484222325ull;
     for(const auto byte:executable)hash=(hash^byte)*0x100000001B3ull;
     if(std::find(std::begin(executable_hashes),std::end(executable_hashes),hash)==std::end(executable_hashes))throw std::runtime_error(std::string(wrong_disc)+" (another revision, or a damaged image)");
+    modified_disc=hash==executable_hashes[1];
     return executable;
 }
+
+bool discIsModified() {return modified_disc;}
 
 std::vector<std::uint8_t> guestImage(std::span<const std::uint8_t> elf) {
     if(elf.size()<0x34 || std::memcmp(elf.data(),"\x7F" "ELF",4) || elf[4]!=1 || elf[5]!=1)throw std::runtime_error("The game's executable is not a 32-bit little-endian ELF");

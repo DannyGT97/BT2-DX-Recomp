@@ -19,6 +19,7 @@
 #include "context.hpp"
 #include "device.hpp"
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -39,18 +40,20 @@ public:
     ~GpuWindowPresenter() override;
     // Hands the picture over to the thread; rethrows a failure of the thread's.
     void show(void* window,const DisplayFrame* frame,Rect at,unsigned client_width,unsigned client_height,bool smooth,
-              const DisplayFrame& status,Rect status_at) override;
+              const DisplayFrame& status,Rect status_at,const DisplayFrame& extra={},Rect extra_at={}) override;
     void presentAt(std::chrono::steady_clock::time_point at) override {std::lock_guard guard(lock_);next_at_=at;}
     void freeRun(bool free_run) override {std::lock_guard guard(lock_);free_run_=free_run;}
     // From any thread: `picture` shown with the window's layout as last shown, `after` the picture before it was
     // presented. False before any picture was shown (no layout yet).
     bool showPicture(Vulkan::ImageHandle picture,std::chrono::steady_clock::duration after);
     bool showAgain(const DisplayFrame& status) override;
+    unsigned long long presentedCount() const override {return presented_;}
     static constexpr unsigned thread_index=2; // The thread's command pools (gpu_gs_backend.h).
 private:
+    std::atomic<unsigned long long> presented_{0}; // Pictures presented (run).
     struct Request {
         void* window=nullptr;std::optional<DisplayFrame> frame;Vulkan::ImageHandle picture;Rect at;
-        unsigned client_width=0,client_height=0;bool smooth=false;DisplayFrame status;Rect status_at;
+        unsigned client_width=0,client_height=0;bool smooth=false;DisplayFrame status;Rect status_at;DisplayFrame extra;Rect extra_at; // extra: a second overlay (the frame rate beside the menu or the saving icon).
         long long queued_us=0; // When it was handed over (the steady clock), for the latency log.
         std::chrono::steady_clock::time_point due{}; // When it was handed over, or its presentAt time if later.
         bool free_run=false; // Handed over in a free run (freeRun): presented when done, not counted in usualCompletion.

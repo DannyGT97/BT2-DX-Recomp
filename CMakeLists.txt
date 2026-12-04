@@ -161,7 +161,7 @@ if(BT2_BUILD_GENERATED_PROBE)
     add_executable(bt2-menu-tests runtime/tests/menu_tests.cpp)
     bt2_target_defaults(bt2-menu-tests)
     # The launcher's tests build its screens (host input, the logo) and read the logo from the sources.
-    target_link_libraries(bt2-menu-tests PRIVATE winmm xinput hid setupapi windowscodecs)
+    target_link_libraries(bt2-menu-tests PRIVATE winmm xinput hid setupapi windowscodecs psapi)
     target_compile_definitions(bt2-menu-tests PRIVATE "BT2_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\"")
     add_test(NAME menu COMMAND bt2-menu-tests)
     add_executable(bt2-card-folder-tests runtime/tests/card_folder_tests.cpp)
@@ -278,7 +278,7 @@ if(BT2_BUILD_GENERATED_PROBE)
     add_executable(bt2-entry-probe EXCLUDE_FROM_ALL runtime/probe/entry_probe.cpp
         runtime/probe/probe_inputs.cpp runtime/probe/startup_bindings.cpp
         runtime/probe/selected_bindings.cpp runtime/probe/overlay_bindings.cpp
-        runtime/probe/checkpoint_checks.cpp runtime/probe/probe_reports.cpp runtime/probe/game_starter.cpp runtime/probe/quick_start.cpp runtime/probe/call_replay.cpp runtime/probe/call_sums.cpp runtime/probe/call_ram.cpp runtime/probe/call_set.cpp runtime/probe/rpc_log.cpp
+        runtime/probe/checkpoint_checks.cpp runtime/probe/probe_reports.cpp runtime/probe/game_starter.cpp runtime/probe/quick_start.cpp runtime/probe/autosave.cpp runtime/probe/call_replay.cpp runtime/probe/call_sums.cpp runtime/probe/call_ram.cpp runtime/probe/call_set.cpp runtime/probe/rpc_log.cpp
         runtime/probe/online_session.cpp runtime/host/net_lockstep.cpp runtime/host/upnp_port.cpp
         runtime/game/bt2_game.rc # The game window's icon.
         "${CMAKE_CURRENT_SOURCE_DIR}/game/generated/bt2-runtime/FUN_00100008_0x100008.cpp"
@@ -396,7 +396,7 @@ if(BT2_BUILD_GENERATED_PROBE)
         target_include_directories(bt2-entry-probe PRIVATE "${BT2_STARTUP_KERNEL_DIR}")
         target_compile_definitions(bt2-entry-probe PRIVATE BT2_STARTUP_KERNEL_PAYLOAD=1)
     endif()
-    target_link_libraries(bt2-entry-probe PRIVATE bt2-ee-runtime winmm xinput hid setupapi)
+    target_link_libraries(bt2-entry-probe PRIVATE bt2-ee-runtime winmm xinput hid setupapi psapi)
     # Function addresses and line information for tools/perf/profile_report.py; the optimizations /DEBUG would turn off stay on.
     target_link_options(bt2-entry-probe PRIVATE /MAP $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
     bt2_ee_target(bt2-entry-probe)

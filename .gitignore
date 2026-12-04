@@ -88,3 +88,6 @@ Dragon Ball Z Budokai Tenkaichi 2 DX*.iso
 /*.exe
 /*.dll
 /saves/
+
+# Textures the game uses that the HD pack lacks (Tech > Dump textures without a replacement): taken from the game, not committed.
+/textures-missing/

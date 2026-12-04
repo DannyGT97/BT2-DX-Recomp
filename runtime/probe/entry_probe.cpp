@@ -10,6 +10,10 @@
 #include "game_starter.h"
 #include "online_session.h"
 #include "quick_start.h"
+#include "host/live_flags.h"
+#include "host/video_memory.h"
+#include "host/debug_log.h"
+#include "autosave.h"
 #include "host/audio_device.h"
 #include "host/early_picture.h"
 #include "host/frame_pacer.h"
@@ -53,6 +57,8 @@
 
 // 60 fps battles (gs/gpu/in_between_frames.h): the picture shown in the field between two fight flips,
 // and the fight's 30 fps waits counted per frame (a frame that waited is a fight frame).
+// The autosave's picture ring (probe/autosave.h): the last scanouts are kept (GpuGsBackend::holdPicture) while "Quick saving" is on.
+std::atomic<unsigned> latest_flip{0};std::atomic<bool> autosave_frozen{false};
 namespace sixty_fps {
 std::function<void()> field_picture; // Called at each field's end before its deadline is waited for.
 unsigned main_flip = 0; // The last flip whose own picture was handed to the window (its in-between picture goes a field later).
@@ -62,6 +68,7 @@ unsigned main_flip = 0; // The last flip whose own picture was handed to the win
 // `keeping_up`: the in-between pictures keep up (InBetweenFrames::keepsUp); `direct_shown`: one went out since the
 // game's thread last looked.
 std::atomic<bool> direct{false}, keeping_up{true}, direct_shown{false};
+std::atomic<unsigned> direct_pictures{0}; // In-between pictures shown from their own thread, for the frame rate display.
 std::atomic<unsigned> shown_main_flip{0};
 std::array<std::atomic<unsigned>, 16> job_flip{};
 // How long after its flip each recent in-between picture was ready: it is drawn from the next frame's commands, which the
@@ -70,7 +77,11 @@ std::chrono::steady_clock::time_point main_flipped{};
 std::array<std::chrono::steady_clock::duration, 120> partner_ready{};
 std::size_t partner_count = 0, partner_next = 0;
 inline void notePartnerReady(std::chrono::steady_clock::time_point ready_at) {
-    partner_ready[partner_next++ % partner_ready.size()] = ready_at - main_flipped;
+    // A partner that was ready later than about three fields after its flip (a loading, a stall) says nothing about the usual: kept as three
+    // fields. Unlimited, one slow picture raised the wait, which slowed the game that sends the partner's commands, which made the next
+    // partner later still: the game ran at 2 fps from then on (the debug log of 2026-12-04, 21:13: the spin loop after waitToShow).
+    constexpr auto most = std::chrono::milliseconds(50);
+    partner_ready[partner_next++ % partner_ready.size()] = std::min<std::chrono::steady_clock::duration>(ready_at - main_flipped, most);
     partner_count = std::min(partner_count + 1, partner_ready.size());
 }
 // When 99% of recent in-between pictures were ready after their flip, plus a millisecond (zero before any).
@@ -78,7 +89,8 @@ inline std::chrono::steady_clock::duration partnerReadyAfterFlip() {
     if (!partner_count) return std::chrono::steady_clock::duration::zero();
     auto recent = partner_ready;
     std::sort(recent.begin(), recent.begin() + partner_count);
-    return recent[std::min(partner_count - 1, partner_count * 99 / 100)] + std::chrono::milliseconds(1);
+    // At most two fields and a bit: the flip's picture waits at most so long for its partner, whatever was measured.
+    return std::min<std::chrono::steady_clock::duration>(recent[std::min(partner_count - 1, partner_count * 99 / 100)] + std::chrono::milliseconds(1), std::chrono::milliseconds(36));
 }
 unsigned fight_waits = 0;
 bool counting = false;
@@ -104,6 +116,13 @@ int main(int argc, char** argv) {
         if (argc != probe_argument_count) throw std::runtime_error("Usage: bt2-entry-probe STOP_REPORT DISC_IMAGE");
         // The game's memory at its start, made from the player's disc image (ee/guest_image.h).
         const std::vector<std::uint8_t> image = guestImage(gameExecutableFromDisc(argv[2]));
+        // The HD texture pack is made for the retail disc. The modified (DX) disc changes the fighters' textures, which the pack does not
+        // fit: with that disc the pack is used for everything else (the screens, the text, the stages, the pictures of the fighters in menus).
+        live_flags::modified_disc = discIsModified();
+        if (live_flags::modified_disc) {
+            _putenv("BT2_HD_LEAVE_OUT=Characters/Body");
+            std::cerr << "HD textures with the modified (DX) disc: the fighters' bodies are left out" << std::endl;
+        }
         EeRuntime runtime;
         runtime.ee_sound_dispatch_probe = std::getenv("BT2_EE_SOUND_DISPATCH_PROBE") != nullptr;
         runtime.ee_queued_sound_rpc = !runtime.ee_sound_dispatch_probe;
@@ -483,6 +502,13 @@ int main(int argc, char** argv) {
                     };
                 } else throw std::runtime_error("BT2_PAD2_LIVE is gamepad or keyboard");
             }
+            // BT2_DEBUG_LOG=<folder> (the setting "Debug log"): the run's figures, written to files (host/debug_log.h).
+            if (const char* folder = std::getenv("BT2_DEBUG_LOG")) {
+                debug_log::instance().start(folder);
+                std::string settings_text;
+                if (const char* file = std::getenv("BT2_PLAYER_SETTINGS")) {std::ifstream in(file);std::ostringstream text;text << in.rdbuf();settings_text = text.str();}
+                debug_log::instance().system(settings_text);
+            }
             // BT2_PLAYER_SETTINGS=<settings file>: a player's run (host/player_session.h). Set by the game program only.
             if (const char* settings_path = std::getenv("BT2_PLAYER_SETTINGS")) {
                 player = std::make_unique<PlayerSession>(settings_path, viewer, *host_input, runtime.audio_mixer, pacer.get());
@@ -599,9 +625,10 @@ int main(int argc, char** argv) {
                 runtime.take_vif1_transfer = nullptr;runtime.gs_sink.on_input = nullptr; // field_picture checks in_between.
                 in_between_started = false;in_between.reset();
             };
-            if (const char* sixty = std::getenv("BT2_SIXTY_FPS")) {
+            // Started at the beginning when the setting is on, and while playing when the player switches it on (below, at a flip).
+            static const auto begin_in_between = [&](const char* sixty) {
                 if (std::getenv("BT2_VIF1_DUMP") || std::getenv("BT2_VIF1_REPLACE")) throw std::runtime_error("BT2_SIXTY_FPS excludes BT2_VIF1_DUMP and BT2_VIF1_REPLACE");
-                in_between = std::make_unique<InBetweenFrames>(gpu_mirror, runtime.vif1, super_sampling,
+                in_between = std::make_unique<InBetweenFrames>(gpu_mirror, runtime.vif1, live_flags::super_sampling.load() ? live_flags::super_sampling.load() : super_sampling,
                                                                std::getenv("BT2_HD_TEXTURES") != nullptr || std::getenv("BT2_TEXTURE_OVERRIDES") != nullptr,
                                                                std::string_view(sixty) == "replay");
                 in_between->scan_replay = std::string_view(sixty) == "check"; // "In-between" pictures drawn all the way to the newer frame.
@@ -610,6 +637,7 @@ int main(int argc, char** argv) {
                 runtime.gs_sink.on_input = [&runtime](std::span<const std::uint8_t> data) { in_between->gsInput(data, runtime.vif1_running); };
                 sixty_fps::counting = true;
                 sixty_fps::field_picture = [&runtime, viewer_mode] {
+                    if (player) for (unsigned n = sixty_fps::direct_pictures.exchange(0); n; --n) player->shown(); // The frame rate counts every picture shown.
                     if (pacer && pacer->freeRun()) sixty_fps::direct = false; // Fast forward: only the flips' pictures, when due.
                     if (delayed_main.pending) {
                         // A delayed fight: the flip's own picture, held at the flip, a field after it.
@@ -650,7 +678,6 @@ int main(int argc, char** argv) {
                     if (!ready || !sixty_fps::keeping_up) return; // None, or they have not been keeping up: a steady 30.
                     if (direct) {
                         sixty_fps::notePartnerReady(in_between->readyAt());
-                        if (player && sixty_fps::direct_shown.exchange(false)) player->shown();
                         return;
                     }
                     gpu_mirror.showPictureOf(&in_between->renderer());
@@ -664,12 +691,14 @@ int main(int argc, char** argv) {
                 // picture went out first (never out of order) or they do not keep up.
                 in_between->on_picture = [](std::uint64_t job) {
                     if (!sixty_fps::direct || !sixty_fps::keeping_up) return;
+                    if (viewer.covered()) return; // The saving cover (probe/autosave.h): the in-between pictures would show through it.
                     if (sixty_fps::shown_main_flip != sixty_fps::job_flip[job % sixty_fps::job_flip.size()]) return;
                     const auto field = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(FramePacer::field_seconds));
-                    if (gpu_mirror.presentPictureOf(in_between->renderer(), field)) {++in_between->shown;sixty_fps::direct_shown = true;}
+                    if (gpu_mirror.presentPictureOf(in_between->renderer(), field)) {++in_between->shown;sixty_fps::direct_shown = true;++sixty_fps::direct_pictures;}
                 };
                 std::cerr << "60 fps battles: in-between pictures on" << (in_between->replay_only ? " (replay check)" : "") << std::endl;
-            }
+            };
+            if (const char* sixty = std::getenv("BT2_SIXTY_FPS")) begin_in_between(sixty);
             // The window shows the renderer's picture on the GPU, without reading it back (host/window_presenter.h);
             // BT2_VIEWER_GDI=1 reads each picture back and draws it with GDI as before.
             if (viewer_mode && !std::getenv("BT2_VIEWER_GDI")) {
@@ -679,9 +708,15 @@ int main(int argc, char** argv) {
             // BT2_LOW_INPUT_LAG=1 (the setting "Low input lag"; host/early_picture.h): at the end of a field that flipped,
             // the next picture (drawn by then) goes out, at the moment such pictures are usually ready, before the field's
             // deadline is waited for. Not with BT2_PICTURE_AT_DEADLINE or in an online session.
-            if (viewer_mode && pacer && std::getenv("BT2_LOW_INPUT_LAG") && std::string_view(std::getenv("BT2_LOW_INPUT_LAG")) == "1"
-                && !std::getenv("BT2_PICTURE_AT_DEADLINE") && !std::getenv("BT2_NET")) {
+            if (viewer_mode && pacer && !std::getenv("BT2_PICTURE_AT_DEADLINE") && !std::getenv("BT2_NET")) {
+                // Installed whatever the setting says: the player can switch it on or off while the game runs (live_flags).
                 low_lag::field_picture = [&runtime] {
+                    static const bool at_start = std::getenv("BT2_LOW_INPUT_LAG") && std::string_view(std::getenv("BT2_LOW_INPUT_LAG")) == "1";
+                    static bool was_on = false;
+                    const int live = live_flags::low_input_lag.load();
+                    const bool on = live >= 0 ? live == 1 : at_start;
+                    if (!on) {if (was_on) {low_lag::early.cancel();was_on = false;}return;}
+                    was_on = true;
                     const auto registers = low_lag::early.fieldEnded(runtime.gs_sink.transfers);
                     if (!registers) return;
                     if (pacer->freeRun() || !viewer.gpuPresented()) {low_lag::early.cancel();return;}
@@ -745,6 +780,54 @@ int main(int argc, char** argv) {
                 bool in_between_ready = false;
                 // Checks and snapshots wait for the frame; play only keeps the in-between thread within a frame of the game.
                 static const bool exact_in_between = in_between && (in_between->replay_only || in_between->scan_replay || std::getenv("BT2_SIXTY_FPS_SNAPSHOT"));
+                // 60 fps battles draw every frame twice, on a second renderer (about two gigabytes more and as much work): when the card
+                // cannot keep up (the in-between pictures late for seconds) or its video memory is nearly full, the internal resolution
+                // steps down by itself (the four-times scanout first, then the samples: 16, 8, 4, 2, 1) until they do; the player's
+                // setting stays as chosen and comes back when 60 fps battles end or the setting is changed. Only when nothing is left
+                // to lower do the in-between pictures stop (a steady 30).
+                static bool quad_scanout_now = false; // Whether the four-times scanout is in use (set below, at every flip).
+                static struct Degrade {unsigned cap = 0, last_wanted = 0, unfit = 0, cooldown = 0;bool quad_off = false;} degrade;
+                {
+                    const unsigned user_wanted = live_flags::super_sampling.load();
+                    if (user_wanted != degrade.last_wanted || !in_between) {
+                        if (degrade.cap || degrade.quad_off) debug_log::event("Internal resolution back as chosen");
+                        degrade = Degrade{};degrade.last_wanted = user_wanted;
+                    }
+                    if (in_between && user_wanted && !(pacer && pacer->freeRun())) {
+                        if (degrade.cooldown) --degrade.cooldown;
+                        // Once a second: are the pictures really going out at 60? (what the display gets, not what was handed over)
+                        static auto window_at = std::chrono::steady_clock::now();static unsigned long long window_presented = 0;static unsigned window_drawn = 0;
+                        if (const double window_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - window_at).count(); window_s >= 1.0) {
+                            const unsigned long long presented = viewer.presentedCount();
+                            const double rate = presented >= window_presented ? double(presented - window_presented) / window_s : 0;
+                            const bool active = in_between->drawn >= window_drawn + 15;
+                            degrade.unfit = (!sixty_fps::keeping_up || (active && presented && rate < 52)) ? degrade.unfit + 1 : 0;
+                            window_at = std::chrono::steady_clock::now();window_presented = presented;window_drawn = in_between->drawn;
+                        }
+                        if (debug_log::enabled() && flip % 300 == 0)
+                            debug_log::event("60 fps battles: " + std::to_string(in_between->drawn) + " in-between pictures drawn, " + std::to_string(in_between->shown.load()) + " shown, " + std::to_string(in_between->late) + " late; keeping up: " + (sixty_fps::keeping_up ? "yes" : "no"));
+                        bool memory_full = false;
+                        if (flip % 30 == 0) {
+                            const auto memory = video_memory::query();
+                            memory_full = memory.known && memory.budget && memory.used > memory.budget / 100 * 93;
+                        }
+                        if ((degrade.unfit >= 3 || memory_full) && !degrade.cooldown) {
+                            const unsigned now_samples = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
+                            const char* why = memory_full ? "the video memory is nearly full" : "the card cannot keep up with 60 fps";
+                            if (!degrade.quad_off && user_wanted == 16 && now_samples == 16 && quad_scanout_now) {
+                                degrade.quad_off = true;
+                                debug_log::event(std::string("Internal resolution lowered by itself (") + why + "): the four-times picture off");
+                            } else if (now_samples > 1) {
+                                degrade.cap = now_samples / 2;
+                                debug_log::event(std::string("Internal resolution lowered by itself (") + why + "): " + std::to_string(now_samples) + "x -> " + std::to_string(degrade.cap) + "x");
+                            } else if (memory_full) {
+                                debug_log::event("60 fps battles stopped: the video memory is nearly full and the resolution is at its lowest");
+                                stop_in_between(std::runtime_error("the video memory is nearly full"));
+                            }
+                            degrade.cooldown = 150;degrade.unfit = 0; // Time to show whether it was enough.
+                        }
+                    }
+                }
                 if (in_between) try {if (exact_in_between) in_between_ready = in_between->wait();else in_between->keepPace();} catch (const std::exception& e) {stop_in_between(e);}
                 gpu_mirror.flip();
                 if (in_between) gpu_mirror.keepState(flip % GpuGsBackend::kept_slots); // The state the next frame starts from, for its in-between picture.
@@ -791,7 +874,11 @@ int main(int argc, char** argv) {
                 // every flip, for both renderers alike (the in-between pictures are scanned out on their own thread).
                 static const bool quad_always = std::getenv("BT2_SCANOUT_QUAD") && std::string_view(std::getenv("BT2_SCANOUT_QUAD")) == "1";
                 if ((viewer_mode && viewer.gpuPresented()) || quad_always) {
-                    const bool quad = quad_always || viewer.fittedHeight() > 2 * 448;
+                    // A player's run takes the four-times scanout only when the setting asks for it (BT2_QUAD_SCANOUT): it costs four
+                    // times the pixels, and showed a flicker in the open world with the picture taller than 896 pixels.
+                    static const bool quad_allowed = !std::getenv("BT2_PLAYER_SETTINGS") || (std::getenv("BT2_QUAD_SCANOUT") && std::string_view(std::getenv("BT2_QUAD_SCANOUT")) == "1");
+                    const bool quad = quad_always || (quad_allowed && !degrade.quad_off && viewer.fittedHeight() > 2 * 448);
+                    quad_scanout_now = quad;
                     gpu_mirror.setQuadResolution(quad);
                     if (in_between) in_between->renderer().setQuadResolution(quad);
                 }
@@ -802,7 +889,7 @@ int main(int argc, char** argv) {
                 // BT2_VIEWER_STATS: every 120 flips, the wall-clock rate of flips and fields and the time
                 // per flip spent on the renderer's flush, on reading the picture back and on showing it.
                 using Clock = std::chrono::steady_clock;
-                static const bool stats = std::getenv("BT2_VIEWER_STATS") != nullptr;
+                static const bool stats = std::getenv("BT2_VIEWER_STATS") != nullptr || debug_log::enabled();
                 if (stats) frame_profile.enabled = true; // Never off here: BT2_PROFILE_TOTALS may have switched it on.
                 static Clock::time_point window_start = Clock::now();
                 static double scanout_s = 0, present_s = 0, slowest_s = 0, waited_at_window = 0;static unsigned window_fields = 0, late = 0;
@@ -852,7 +939,8 @@ int main(int argc, char** argv) {
                 } else if (ahead && in_between && sixty_fps::fight_waits > 0 && !pacer->freeRun()) {
                     // A 60 fps fight: the flip's picture no earlier than its in-between partner can follow a field later.
                     sixty_fps::main_flipped = t0;
-                    const auto partner = t0 + sixty_fps::partnerReadyAfterFlip() - pacer->period();
+                    // The spin that follows never reaches past the field's own deadline.
+                    const auto partner = std::min(t0 + sixty_fps::partnerReadyAfterFlip() - pacer->period(), pacer->deadline());
                     pacer->waitToShow(std::max(Clock::now(), partner));
                     while (Clock::now() < partner) YieldProcessor(); // A millisecond or two at most.
                 } else if (ahead) pacer->waitToShow(); else if (pacer) pacer->wait();
@@ -867,6 +955,8 @@ int main(int argc, char** argv) {
                     const auto us = [](Clock::time_point t) {return std::chrono::duration_cast<std::chrono::microseconds>(t.time_since_epoch()).count();};
                     latency_log << "flip," << flip << ',' << us(t0) << ',' << us(main_at) << ',' << (delayed && !ahead_sixty ? 1 : 0) << '\n';
                 }
+                latest_flip = flip;
+                if (on_gpu && player && player->settings.quick_saving && !autosave_frozen) gpu_mirror.holdPicture(flip % GpuGsBackend::held_slots);
                 if (delayed) {
                     // This flip's picture is held for the next field; its deadline shows the in-between picture of the
                     // job started at the last flip (between the picture shown a field ago and this one), when ready.
@@ -917,8 +1007,23 @@ int main(int argc, char** argv) {
                     last_wait = frame_profile.gs_wait;last_work = frame_profile.renderer;
                     if (flip % 120 == 0) last_wait = last_work = 0;
                     slowest_s = std::max(slowest_s, this_flip);if (this_flip > 0.0209) ++late;
+                    if (debug_log::enabled()) {
+                        // The profile's totals are reset every 120 flips: a value below the last one starts over.
+                        static double l_wait = 0, l_work = 0, l_vif1 = 0, l_vu1 = 0, l_flush = 0;
+                        const auto delta = [](double now, double& last) {const double d = now >= last ? now - last : now;last = now;return d * 1000;};
+                        debug_log::Flip f;
+                        f.flip = flip;f.width = width;f.height = height;f.picture_ms = this_flip * 1000;
+                        f.scanout_ms = std::chrono::duration<double>(t1 - t0).count() * 1000;f.show_ms = std::chrono::duration<double>(t2 - t_shown).count() * 1000;
+                        f.gs_wait_ms = delta(frame_profile.gs_wait, l_wait);f.renderer_ms = delta(frame_profile.renderer, l_work);
+                        f.vif1_ms = delta(frame_profile.vif1 - frame_profile.vu1, l_vif1);f.vu1_ms = delta(frame_profile.vu1, l_vu1);f.flush_ms = delta(frame_profile.flush, l_flush);
+                        f.fields = unsigned(runtime.vblank_deliveries);f.audio_underruns = runtime.audio_mixer.underruns;
+                        if (in_between) {f.in_between_shown = unsigned(in_between->shown);f.in_between_late = unsigned(in_between->late);}
+                        f.pacer_wait_s = pacer ? pacer->waited_seconds : 0;f.presented = viewer.presentedCount();
+                        debug_log::instance().flip(f);
+                    }
                     if (flip % 120 == 0) {
                         const double wall = std::chrono::duration<double>(t2 - window_start).count();
+                        {const auto vram = video_memory::query();if (vram.known) std::cerr << "VRAM " << (vram.used >> 20) << " of " << (vram.budget >> 20) << " MB at flip " << flip << std::endl;}
                         std::cerr << std::dec << "Viewer stats at flip " << flip << ": " << 120 / wall << " flips/s, " << (runtime.vblank_deliveries - window_fields) / wall
                             << " fields/s; per flip " << wall / 120 * 1000 << " ms (slowest " << slowest_s * 1000 << " ms, " << late << " over 20.9 ms), work " << (wall - ((pacer ? pacer->waited_seconds : 0) - waited_at_window)) / 120 * 1000 << " ms, of it scanout " << scanout_s / 120 * 1000 << " ms, show " << present_s / 120 * 1000
                             << " ms, VIF1 " << (frame_profile.vif1 - frame_profile.vu1) / 120 * 1000 << " ms, VU1 with its GS packets " << frame_profile.vu1 / 120 * 1000 << " ms, GS packets (all) " << frame_profile.gs / 120 * 1000 << " ms, the GS threads' work " << frame_profile.renderer / 120 * 1000 << " ms, waited for them " << frame_profile.gs_wait / 120 * 1000
@@ -927,6 +1032,62 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (ahead && !low_lag_flip) pacer->wait(); // The field's deadline, before the game goes on (it reads its input after it).
+                // BT2_TEST_SET=<flip>:ss=<n>[,<flip>:ss=<n>...] (tool runs): changes the live settings at those flips, as the in-game menu does.
+                static const auto test_changes = [] {
+                    std::vector<std::pair<unsigned, unsigned>> list;
+                    if (const char* text = std::getenv("BT2_TEST_SET")) {
+                        std::string rest = text;
+                        for (std::size_t at = 0; at < rest.size();) {
+                            const auto end = std::min(rest.find(',', at), rest.size());
+                            const auto item = rest.substr(at, end - at);const auto colon = item.find(':'), eq = item.find("ss=");
+                            if (colon != std::string::npos && eq != std::string::npos) list.push_back({unsigned(std::stoul(item.substr(0, colon))), unsigned(std::stoul(item.substr(eq + 3)))});
+                            else if (const auto sixty_at = item.find("sixty="); colon != std::string::npos && sixty_at != std::string::npos) list.push_back({unsigned(std::stoul(item.substr(0, colon))), 1000u + unsigned(std::stoul(item.substr(sixty_at + 6)))}); // 60 fps battles: sixty=0 or 1.
+                            at = end + 1;
+                        }
+                    }
+                    return list;
+                }();
+                for (const auto& [at_flip, samples] : test_changes) if (flip == at_flip) {if (samples >= 1000) live_flags::sixty_fps = int(samples - 1000);else live_flags::super_sampling = samples;}
+                // The internal resolution asked for while playing: applied here, after this flip's picture went out and before the next
+                // frame's commands (the renderers stand between two frames).
+                {
+                    static unsigned current_samples = std::getenv("BT2_SUPER_SAMPLING") ? static_cast<unsigned>(std::stoul(std::getenv("BT2_SUPER_SAMPLING"))) : 1u;
+                    unsigned wanted = live_flags::super_sampling.load();
+                    if (wanted && degrade.cap) wanted = std::min(wanted, degrade.cap); // Lowered by itself (above).
+                    if (wanted && wanted != current_samples) {
+                        try {
+                            gpu_mirror.setSuperSampling(wanted);
+                            if (in_between) in_between->setSuperSampling(wanted);
+                            std::cerr << "Internal resolution: " << current_samples << "x -> " << wanted << "x samples at flip " << flip << std::endl;
+                            debug_log::event("Internal resolution changed while playing: " + std::to_string(current_samples) + "x -> " + std::to_string(wanted) + "x");
+                            current_samples = wanted;
+                        } catch (const std::exception& e) {std::cerr << "Internal resolution could not be changed: " << e.what() << std::endl;current_samples = wanted;}
+                    }
+                }
+                // "60 fps battles" switched while playing: the second renderer starts (or ends) here, between two frames, as the
+                // internal resolution changes above. After the memory guard ended them, only the player's next switch starts them again.
+                {
+                    static int applied_sixty = std::getenv("BT2_SIXTY_FPS") ? 1 : 0;
+                    const int wanted_sixty = live_flags::sixty_fps.load();
+                    const char* mode = std::getenv("BT2_SIXTY_FPS");
+                    if (wanted_sixty >= 0 && wanted_sixty != applied_sixty && !(mode && std::string_view(mode) != "1")) {
+                        applied_sixty = wanted_sixty;
+                        try {
+                            if (wanted_sixty == 1 && !in_between && viewer_mode) {
+                                begin_in_between("1");
+                                gpu_mirror.keepState(flip % GpuGsBackend::kept_slots); // The state its first frame starts from.
+                                debug_log::event("60 fps battles on while playing");
+                            } else if (wanted_sixty == 0 && in_between) {
+                                stop_in_between(std::runtime_error("switched off while playing"));
+                                debug_log::event("60 fps battles off while playing");
+                            }
+                        } catch (const std::exception& e) {
+                            std::cerr << "60 fps battles could not be switched: " << e.what() << std::endl;
+                            debug_log::event(std::string("60 fps battles could not be switched: ") + e.what());
+                            if (in_between) stop_in_between(e);
+                        }
+                    }
+                }
                 if (viewer.closed()) {std::cerr << "Viewer closed; ending the run." << std::endl; std::exit(0);}
             };
         }
@@ -982,12 +1143,40 @@ int main(int argc, char** argv) {
         // BT2_GAME_PATCHES=<name>[,<name>]: the player's optional patches of the executable (ee/game_patches.h).
         if (const char* list = std::getenv("BT2_GAME_PATCHES"))
             for (const GamePatch* patch : parseGamePatches(list)) {applyGamePatch(runtime.memory(), *patch);std::cerr << "Game patch: " << patch->name << std::endl;}
+        // The settings the player changes while the game runs (the in-game menu beside the game): what the renderer and the
+        // presenter read by themselves is in host/live_flags.h; the rest is brought up to date here, between two fields.
+        {
+            static bool widescreen_on = false;
+            if (const char* list = std::getenv("BT2_GAME_PATCHES"))
+                for (const GamePatch* patch : parseGamePatches(list)) if (patch->name == "widescreen") widescreen_on = true;
+            live_flags::changed = [&runtime] {
+                if (!player) return;
+                const auto& settings = player->settings;
+                if (settings.widescreen != widescreen_on) {
+                    // The patch is a few words in guest memory (the game reads them where it sets its projection up): the next
+                    // scene the game builds takes the new view.
+                    try {
+                        if (settings.widescreen) applyGamePatch(runtime.memory(), gamePatch("widescreen"));
+                        else revertGamePatch(runtime.memory(), gamePatch("widescreen"));
+                        widescreen_on = settings.widescreen;
+                        viewer.setWidescreen(widescreen_on);
+                        std::cerr << "Game patch: widescreen " << (widescreen_on ? "on" : "off") << " while playing" << std::endl;
+                        debug_log::event(std::string("Widescreen ") + (widescreen_on ? "on" : "off") + " while playing");
+                    } catch (const std::exception& e) {std::cerr << "Widescreen could not be switched: " << e.what() << std::endl;}
+                }
+                fast_loading.on = pacer && settings.fast_loading;
+#ifdef BT2_GPU_GS
+                gpu_mirror.refreshNativePasses();
+#endif
+            };
+        }
         loadStartupEvidence(runtime,argv);
         constexpr std::uint32_t zero_start=startup_zero_start,zero_end=startup_zero_end;
         runtime.expectStartupZeroRegion(zero_start, zero_end);
         // Poison only the observed startup zero region so zero stores are observable.
         std::fill(runtime.memory().begin() + zero_start, runtime.memory().begin() + zero_end, std::uint8_t{0xA5});
         R5900Context context{};
+        debug_log::instance().watchPc(&context.pc); // The debug log samples where the game's code is (hotspots.log).
         for (auto& reg : context.r) reg = {UINT64_MAX, UINT64_MAX};
         context.f.fill(1.0f);
         context.hi = context.lo = context.hi1 = context.lo1 = UINT64_MAX;
@@ -1059,7 +1248,18 @@ int main(int argc, char** argv) {
                 if (std::getenv(name)) throw std::runtime_error(std::string("BT2_QUICK_START cannot be used with ") + name);
             static struct QuickStartEnd {bool on = false;~QuickStartEnd() {if (on && quick_start::running()) std::cerr << quick_start::summary() << std::endl;}} quick_start_end;
             quick_start_end.on = true;
-            quick_start::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {if (viewer_mode) viewer.setCovered(on);}});
+            quick_start::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {
+                    // The question boxes stay out of the picture: the window keeps the picture from before they opened (a few flips back in the ring below).
+                    if (!viewer_mode) return;
+                    if (on) {gpu_mirror.freeze((latest_flip + 1) % GpuGsBackend::held_slots);autosave_frozen = true;}
+                    else {autosave_frozen = false;gpu_mirror.unfreeze();}
+                }});
+        }
+        {
+            const char* saving = std::getenv("BT2_QUICK_SAVING");
+            const bool answer = saving && std::string_view(saving) == "1" && !std::getenv("BT2_NET");
+            if (answer || debug_log::enabled())
+                autosave::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {if (viewer_mode) viewer.setCovered(on);}, [viewer_mode](bool on) {if (viewer_mode) viewer.setBadge(on);}}, answer);
         }
 #endif
         // BT2_FIGHT_UNCAPPED (tool runs; the 60 fps study, docs/plans/graphics/HIGH_FRAME_RATE_PLAN.md): the fight's
@@ -1069,7 +1269,7 @@ int main(int argc, char** argv) {
         // BT2_FIGHT_UNCAPPED=<flip>: from that flip on (0: from the start).
         // The 60 fps pictures count the same wait: a frame that waited is a fight frame.
         const char* uncapped = std::getenv("BT2_FIGHT_UNCAPPED");
-        if (uncapped || sixty_fps::counting) {
+        if (uncapped || sixty_fps::counting || viewer_mode) { // In a player's session always: "60 fps battles" may be switched on while playing.
             if (uncapped && std::getenv("BT2_PLAYER_SETTINGS")) throw std::runtime_error("BT2_FIGHT_UNCAPPED is for tool runs, not a player's session");
             static PS2Runtime::RecompiledFunction original_wait = nullptr;
             static unsigned from_flip = UINT32_MAX;if (uncapped) from_flip = static_cast<unsigned>(std::stoul(uncapped));

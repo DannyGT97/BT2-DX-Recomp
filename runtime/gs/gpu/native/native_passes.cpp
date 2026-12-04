@@ -1,3 +1,4 @@
+#include "host/live_flags.h"
 #include "gs/gpu/native/native_passes.h"
 #include "gs/gpu/native/native_pass.h"
 #include "device.hpp"
@@ -32,6 +33,13 @@ constexpr std::array passes{
     NativePass{"underwater",NativePass::On,underwaterDraw,underwater},
 };
 
+// The passes as the player changed them while the game runs (host/live_flags.h): the HD outline.
+std::array<bool,passes.size()> withLive(std::array<bool,passes.size()> on) {
+    if(const int outline=live_flags::outline.load();outline>=0)
+        for(std::size_t n=0;n<passes.size();++n)if(std::string_view(passes[n].name)=="ink-edges")on[n]=outline==1;
+    return on;
+}
+
 // BT2_NATIVE_PASSES: the passes named (comma-separated), "none", or without it those on by default; names written
 // "-name" take a pass away from those on by default (the player setting "HD outline" off: "-ink-edges").
 std::array<bool,passes.size()> enabledPasses() {
@@ -41,7 +49,7 @@ std::array<bool,passes.size()> enabledPasses() {
     if(!setting || text.starts_with('-'))
         for(std::size_t n=0;n<passes.size();++n)on[n]=passes[n].on_by_default==NativePass::On
             || (passes[n].on_by_default==NativePass::WithLighterDof && dofStrength()<256);
-    if(!setting || text=="none")return on;
+    if(!setting || text=="none")return withLive(on);
     for(std::size_t at=0;at<=text.size();) {
         const auto end=std::min(text.find(',',at),text.size());
         auto name=text.substr(at,end-at);
@@ -52,7 +60,7 @@ std::array<bool,passes.size()> enabledPasses() {
         if(n==passes.size())throw std::runtime_error("BT2_NATIVE_PASSES: no native pass named '"+std::string(name)+"'");
         on[n]=!remove;at=end+1;
     }
-    return on;
+    return withLive(on);
 }
 }
 
@@ -93,8 +101,7 @@ struct NativePasses::State {
 
 NativePasses::NativePasses(ParallelGS::GSInterface& gs,Vulkan::Device& device):state_(std::make_unique<State>(gs,device)) {
     state_->on=enabledPasses();
-    bool any=false;for(const bool on:state_->on)any=any || on;
-    if(!any)return;
+    // Hooked even when no pass is on now: the player may switch one on while the game runs (refresh).
     gs.native_render_pass=[state=state_.get()](const NativeRenderPass& pass) {
         for(std::size_t n=0;n<passes.size();++n)
             if(state->on[n] && passes[n].run(pass,state->context)) {++state->runs[n];return true;}
@@ -107,6 +114,8 @@ NativePasses::NativePasses(ParallelGS::GSInterface& gs,Vulkan::Device& device):s
     };
     state_->hooked=&gs;
 }
+
+void NativePasses::refresh() {state_->on=enabledPasses();}
 
 NativePasses::~NativePasses() {
     if(!state_->hooked)return;

@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstdint>
 #include <fstream>
@@ -38,6 +39,13 @@ public:
     SampleProfiler& operator=(const SampleProfiler&)=delete;
     ~SampleProfiler() {
         stop_=true;sampler_.join();CloseHandle(target_);
+        write(window_seconds_>0?path_+".w"+std::to_string(window_index_)+".txt":path_);
+    }
+
+private:
+    // One line per place: module file name, offset in it, samples, and for a place outside the program the offset of the program's code
+    // that called into it (0 when none was found).
+    void write(const std::string& file) {
         // One line per place: module file name, offset in it, samples, and for a place outside the
         // program the offset of the program's code that called into it (0 when none was found).
         std::map<std::tuple<std::string,std::uint64_t,std::uint64_t>,unsigned> places;
@@ -51,12 +59,10 @@ public:
                 ++places[{slash==std::string::npos?file:file.substr(slash+1),own?sample.at-program_begin_:0,own || !sample.caller?0:sample.caller-program_begin_}];
             } else ++places[{"?",sample.at,0}];
         }
-        std::ofstream out(path_);
+        std::ofstream out(file);
         out<<"samples "<<samples_.size()<<"\n";
         for(const auto& [place,count]:places)out<<std::get<0>(place)<<' '<<std::hex<<std::get<1>(place)<<std::dec<<' '<<count<<' '<<std::hex<<std::get<2>(place)<<std::dec<<"\n";
     }
-
-private:
     struct Sample {std::uint64_t at,caller;};
     static constexpr std::size_t capacity=4'000'000;
     void run() {
@@ -65,7 +71,13 @@ private:
         const char* interval_text=std::getenv("BT2_SAMPLE_INTERVAL_US");
         const long long interval_us=interval_text?std::atoll(interval_text):1000;
         LARGE_INTEGER frequency;QueryPerformanceFrequency(&frequency);
+        const char* window_text=std::getenv("BT2_SAMPLE_WINDOW_S"); // A file per window of that many seconds (the first is .w0.txt), to see one stretch of a long run.
+        window_seconds_=window_text?std::atoi(window_text):0;
+        auto window_start=std::chrono::steady_clock::now();
         while(!stop_ && samples_.size()<capacity) {
+            if(window_seconds_>0 && std::chrono::steady_clock::now()-window_start>=std::chrono::seconds(window_seconds_)) {
+                write(path_+".w"+std::to_string(window_index_++)+".txt");samples_.clear();window_start=std::chrono::steady_clock::now();
+            }
             if(interval_us>=1000)Sleep(DWORD(interval_us/1000));
             else {
                 LARGE_INTEGER begin,now;QueryPerformanceCounter(&begin);
@@ -95,6 +107,7 @@ private:
         }
         timeEndPeriod(1);
     }
+    int window_seconds_=0;unsigned window_index_=0;
     std::string path_;HANDLE target_=nullptr;
     std::uint64_t program_begin_=0,program_end_=0;
     std::vector<Sample> samples_;

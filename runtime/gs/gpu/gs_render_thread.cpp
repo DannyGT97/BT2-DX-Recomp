@@ -127,6 +127,15 @@ GsRenderThread::Totals GsRenderThread::totals() {
 }
 
 void GsRenderThread::run() {
+#ifdef _WIN32
+    // BT2_SAMPLE_PROFILE_THREADS=<path prefix> (the debug log): this thread is sampled like the game's own (host/sample_profiler.h), to
+    // <prefix>.thread-<n>.txt when it ends: where the GS threads and the in-between pictures' thread spend their time.
+    std::unique_ptr<SampleProfiler> profiler;
+    if(const char* prefix=std::getenv("BT2_SAMPLE_PROFILE_THREADS")) {
+        static std::atomic<int> number{0};
+        profiler=std::make_unique<SampleProfiler>(std::string(prefix)+".thread-"+std::to_string(number++)+".txt");
+    }
+#endif
     for(;;) {
         Chunk chunk;
         {

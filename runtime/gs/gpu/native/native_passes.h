@@ -21,6 +21,7 @@ public:
     NativePasses(ParallelGS::GSInterface& gs,Vulkan::Device& device);
     ~NativePasses();
     std::string summary() const; // How often each pass ran; empty when none did.
+    void refresh();               // The passes on or off again from the settings, the live ones included (host/live_flags.h).
 private:
     struct State;
     std::unique_ptr<State> state_;

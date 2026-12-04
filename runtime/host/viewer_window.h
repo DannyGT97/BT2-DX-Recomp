@@ -1,4 +1,6 @@
 #pragma once
+#include "host/live_flags.h"
+#include <cstring>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -41,10 +43,23 @@ public:
     // While covered the game's pictures are shown as black (the status line stays): quick start passes the logos, the
     // films and the title unseen (probe/quick_start.h). Menus drawn by the port are not covered.
     void setCovered(bool covered) {
-        covered_=covered;
+        covered_=covered;fade_left_=0;
         if(covered && cover_.bgra.empty()) {cover_.width=640;cover_.height=448;cover_.bgra.assign(std::size_t(640)*448,0xFF000000u);}
     }
     bool covered() const {return covered_;}
+    // The cover goes away over `frames` pictures: the game's own picture (from `picture`) comes up out of black, so the
+    // return from the cover is not a cut. Without a cover, nothing.
+    void fadeOutCover(unsigned frames,std::function<DisplayFrame()> picture) {
+        if(!covered_)return;
+        if(!frames || !picture) {covered_=false;return;}
+        fade_total_=fade_left_=frames;fade_picture_=std::move(picture);
+    }
+    // The saving icon (autosave, probe/autosave.h): a small memory card with "Saving..." at the picture's bottom right, over
+    // the game's picture; it takes the place of the status text while it is shown.
+    void setBadge(bool on) {badge_=on;}
+    // The in-game menu's panel (host/overlay.h, OverlayMenu), over the right side of the window while the game runs around it.
+    void setPanel(DisplayFrame panel) {panel_=std::move(panel);}
+    void clearPanel() {panel_=DisplayFrame{};}
     void present(const DisplayFrame& frame,const std::string& title) {
         if(closed_)return;
         if(!hwnd_)create();
@@ -65,13 +80,22 @@ public:
         if(!presenter_)throw std::runtime_error("Viewer: the renderer's picture needs a GPU presenter");
         if(!hwnd_)create();
         setTitle("BT2 Recomp - frame "+std::to_string(flip));
-        if(covered_)showOnGpu(&cover_,cover_.width,cover_.height);else showOnGpu(nullptr,width,height);
+        if(covered_ && fade_left_) {
+            DisplayFrame frame=fade_picture_?fade_picture_():DisplayFrame{};
+            if(frame.width && frame.height && frame.bgra.size()==std::size_t(frame.width)*frame.height) {
+                const std::uint32_t visible=256u*(fade_total_-fade_left_+1)/fade_total_; // 0..256: how much of the picture shows through the black.
+                for(auto& p:frame.bgra)p=0xFF000000u|((((p&0x00FF00FFu)*visible)>>8)&0x00FF00FFu)|((((p&0x0000FF00u)*visible)>>8)&0x0000FF00u);
+                showOnGpu(&frame,frame.width,frame.height);
+            } else showOnGpu(&cover_,cover_.width,cover_.height);
+            if(--fade_left_==0) {covered_=false;fade_picture_=nullptr;}
+        } else if(covered_)showOnGpu(&cover_,cover_.width,cover_.height);else showOnGpu(nullptr,width,height);
         pump();
     }
     // Fast forward or fast loading (WindowPresenter::freeRun).
     void setFreeRun(bool free_run) {if(presenter_)presenter_->freeRun(free_run);}
     void setPresenter(WindowPresenter* presenter) {presenter_=presenter;}
     bool gpuPresented() const {return presenter_!=nullptr;}
+    unsigned long long presentedCount() const {return presenter_?presenter_->presentedCount():0;}
     void setScaling(Scaling scaling) {scaling_=scaling;}
     void setWidescreen(bool widescreen) {
         if(widescreen==widescreen_)return;
@@ -91,13 +115,26 @@ public:
     unsigned largestScale() const {
         MONITORINFO monitor{};monitor.cbSize=sizeof monitor;
         LONG width=GetSystemMetrics(SM_CXSCREEN),height=GetSystemMetrics(SM_CYSCREEN);
-        if(hwnd_ && GetMonitorInfoA(MonitorFromWindow(hwnd_,MONITOR_DEFAULTTONEAREST),&monitor)) {width=monitor.rcMonitor.right-monitor.rcMonitor.left;height=monitor.rcMonitor.bottom-monitor.rcMonitor.top;}
+        if(hwnd_ && GetMonitorInfoA(chosenMonitor(),&monitor)) {width=monitor.rcMonitor.right-monitor.rcMonitor.left;height=monitor.rcMonitor.bottom-monitor.rcMonitor.top;}
         return nearestScale(width,height,LONG(pictureWidth(640,448)),448);
     }
+    // The screens, in the system's order: their sizes (the "Display" setting lists them).
+    static std::vector<std::pair<unsigned,unsigned>> screens() {
+        std::vector<std::pair<unsigned,unsigned>> list;
+        EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR,HDC,LPRECT r,LPARAM data){
+            reinterpret_cast<std::vector<std::pair<unsigned,unsigned>>*>(data)->push_back({unsigned(r->right-r->left),unsigned(r->bottom-r->top)});return TRUE;},reinterpret_cast<LPARAM>(&list));
+        return list;
+    }
+    // The screen the game uses: 0 the one the desktop chooses (where the window is), 1 and up the system's order.
+    void setDisplay(unsigned display) {
+        if(display==display_)return;
+        display_=display;
+        if(hwnd_)applyLayout();
+    }
     // The window's size as a multiple of 640 x 448, or the whole screen without a border.
-    void setLayout(unsigned scale,bool fullscreen) {
-        if(scale==scale_ && fullscreen==fullscreen_)return;
-        scale_=scale;fullscreen_=fullscreen;
+    void setLayout(unsigned scale,bool fullscreen,unsigned custom_width=0,unsigned custom_height=0) {
+        if(scale==scale_ && fullscreen==fullscreen_ && custom_width==custom_width_ && custom_height==custom_height_)return;
+        scale_=scale;fullscreen_=fullscreen;custom_width_=custom_width;custom_height_=custom_height;
         if(hwnd_)applyLayout();
     }
     // The height the picture takes in the window when it fills it at its proportions (the renderer picks
@@ -109,6 +146,7 @@ public:
     // The client area in pixels (640 x 448 times the scale before the window exists).
     std::pair<unsigned,unsigned> clientSize() const {
         RECT client{0,0,LONG(pictureWidth(640*scale_,448*scale_)),LONG(448*scale_)};
+        if(custom_width_ && custom_height_)client={0,0,LONG(custom_width_),LONG(custom_height_)};
         if(hwnd_)GetClientRect(hwnd_,&client);
         return {unsigned(std::max<LONG>(client.right,1)),unsigned(std::max<LONG>(client.bottom,1))};
     }
@@ -146,9 +184,12 @@ public:
     }
 private:
     Scaling scaling_;HWND hwnd_=nullptr;bool closed_=false;DisplayFrame frame_;
-    unsigned scale_=2;bool fullscreen_=false,widescreen_=false;std::string title_,status_;
+    unsigned scale_=2,custom_width_=0,custom_height_=0,display_=0;bool fullscreen_=false,widescreen_=false;std::string title_,status_;
     WindowPresenter* presenter_=nullptr;
     std::string status_drawn_;DisplayFrame status_image_; // The status text as a picture, for the presenter.
+    DisplayFrame panel_;
+    bool badge_=false;DisplayFrame badge_image_;unsigned badge_unit_=0;
+    unsigned fade_left_=0,fade_total_=1;std::function<DisplayFrame()> fade_picture_;
     bool covered_=false;DisplayFrame cover_; // setCovered: black at the game's size.
     void setTitle(const std::string& title) {if(title!=title_) {title_=title;SetWindowTextA(hwnd_,title.c_str());}}
     // Where a picture of width x height goes in a client area: in a window with integer scaling, whole
@@ -177,9 +218,59 @@ private:
         const auto at=placement(client.right,client.bottom,width,height);
         if(status_!=status_drawn_) {status_drawn_=status_;status_image_=drawStatus(status_);}
         // Whole multiples keep pixels as blocks; any other stretch (widescreen, scaling off) is filtered.
-        const bool smooth=at.width%int(width) || at.height%int(height);
+        bool smooth=at.width%int(width) || at.height%int(height);
+        if(live_flags::smooth_filter.load()==1)smooth=true; // The setting "2D filtering: smooth".
+        if(panel_.width && !panel_.bgra.empty()) {
+            const int margin=int(client.bottom)/40;
+            presenter_->show(hwnd_,frame,at,unsigned(client.right),unsigned(client.bottom),smooth,status_image_,
+                {at.x+6,at.y+4,int(status_image_.width),int(status_image_.height)},panel_,
+                {int(client.right)-int(panel_.width)-margin,(int(client.bottom)-int(panel_.height))/2,int(panel_.width),int(panel_.height)});
+            return;
+        }
+        if(badge_) {
+            const unsigned unit=std::max<unsigned>(unsigned(client.bottom)/28,16);
+            if(badge_unit_!=unit || badge_image_.bgra.empty()) {badge_image_=drawBadge(unit);badge_unit_=unit;}
+            const int margin=int(unit)/2;
+            presenter_->show(hwnd_,frame,at,unsigned(client.right),unsigned(client.bottom),smooth,status_image_,
+                {at.x+6,at.y+4,int(status_image_.width),int(status_image_.height)},badge_image_,
+                {at.x+at.width-int(badge_image_.width)-margin,at.y+at.height-int(badge_image_.height)-margin,int(badge_image_.width),int(badge_image_.height)});
+            return;
+        }
         presenter_->show(hwnd_,frame,at,unsigned(client.right),unsigned(client.bottom),smooth,status_image_,
             {at.x+6,at.y+4,int(status_image_.width),int(status_image_.height)});
+    }
+    // The saving icon as a picture: a memory card outline and the word "Saving...", white on dark blue.
+    static DisplayFrame drawBadge(unsigned unit) {
+        DisplayFrame image;
+        const int width=int(unit)*5,height=int(unit)*3/2,u=int(unit);
+        HDC screen=GetDC(nullptr);HDC dc=CreateCompatibleDC(screen);ReleaseDC(nullptr,screen);
+        BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(bi.bmiHeader);bi.bmiHeader.biWidth=width;bi.bmiHeader.biHeight=-height;
+        bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
+        void* bits=nullptr;HBITMAP bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
+        if(!bitmap) {DeleteDC(dc);return image;}
+        const auto old=SelectObject(dc,bitmap);
+        HBRUSH back=CreateSolidBrush(RGB(16,22,44));RECT all{0,0,width,height};FillRect(dc,&all,back);DeleteObject(back);
+        HPEN edge=CreatePen(PS_SOLID,std::max(u/12,1),RGB(232,150,46));HPEN oldpen=HPEN(SelectObject(dc,edge));HBRUSH none=HBRUSH(GetStockObject(NULL_BRUSH));HBRUSH oldbrush=HBRUSH(SelectObject(dc,none));
+        Rectangle(dc,0,0,width,height); // The icon's frame.
+        // The memory card: a rectangle with a cut corner and a label.
+        const int cx=u/3,cy=u/4,cw=u*6/5,ch=height-u/2;
+        POINT card[5]={{cx,cy},{cx+cw-u/3,cy},{cx+cw,cy+u/3},{cx+cw,cy+ch},{cx,cy+ch}};
+        HPEN white=CreatePen(PS_SOLID,std::max(u/14,1),RGB(240,242,248));SelectObject(dc,white);
+        Polygon(dc,card,5);
+        Rectangle(dc,cx+u/5,cy+ch/2,cx+cw-u/5,cy+ch-u/6);
+        SelectObject(dc,oldpen);SelectObject(dc,oldbrush);DeleteObject(edge);DeleteObject(white);
+        HFONT font=CreateFontA(-u*7/10,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,"Segoe UI");
+        const auto oldfont=SelectObject(dc,font);
+        SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(244,246,252));
+        const char* label="Saving...";SIZE size{};GetTextExtentPoint32A(dc,label,int(std::strlen(label)),&size);
+        TextOutA(dc,cx+cw+u/2,(height-size.cy)/2,label,int(std::strlen(label)));GdiFlush();
+        SelectObject(dc,oldfont);DeleteObject(font);
+        image.width=unsigned(width);image.height=unsigned(height);
+        const auto* pixels=static_cast<const std::uint32_t*>(bits);
+        image.bgra.assign(pixels,pixels+std::size_t(width)*height);
+        for(auto& p:image.bgra)p|=0xFF000000u;
+        SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
+        return image;
     }
     // The status text as the GDI path draws it (yellow on black), as a picture.
     static DisplayFrame drawStatus(const std::string& text) {
@@ -209,17 +300,32 @@ private:
         const LONG have=by_width?width:height,unit=by_width?picture_width:picture_height;
         return unsigned(std::max<LONG>(1,(have+unit/2)/unit));
     }
+    HMONITOR chosenMonitor() const {
+        if(display_) {
+            struct Search {unsigned wanted,seen;HMONITOR found;} search{display_,0,nullptr};
+            EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR monitor,HDC,LPRECT,LPARAM data){
+                auto& s=*reinterpret_cast<Search*>(data);if(++s.seen==s.wanted){s.found=monitor;return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&search));
+            if(search.found)return search.found;
+        }
+        return MonitorFromWindow(hwnd_,MONITOR_DEFAULTTONEAREST);
+    }
     void applyLayout() {
         if(fullscreen_) {
-            MONITORINFO monitor{};monitor.cbSize=sizeof monitor;GetMonitorInfoA(MonitorFromWindow(hwnd_,MONITOR_DEFAULTTONEAREST),&monitor);
+            MONITORINFO monitor{};monitor.cbSize=sizeof monitor;GetMonitorInfoA(chosenMonitor(),&monitor);
             SetWindowLongPtrA(hwnd_,GWL_STYLE,WS_POPUP|WS_VISIBLE);
             SetWindowPos(hwnd_,HWND_TOP,monitor.rcMonitor.left,monitor.rcMonitor.top,monitor.rcMonitor.right-monitor.rcMonitor.left,
                 monitor.rcMonitor.bottom-monitor.rcMonitor.top,SWP_FRAMECHANGED);
         } else {
-            RECT r{0,0,LONG(pictureWidth(640*scale_,448*scale_)),LONG(448*scale_)};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+            RECT r{0,0,LONG(pictureWidth(640*scale_,448*scale_)),LONG(448*scale_)};
+            if(custom_width_ && custom_height_)r={0,0,LONG(custom_width_),LONG(custom_height_)}; // A size from the list of resolutions.
+            AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
             SetWindowLongPtrA(hwnd_,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);
             RECT at;GetWindowRect(hwnd_,&at);
-            SetWindowPos(hwnd_,HWND_TOP,std::max<LONG>(at.left,0),std::max<LONG>(at.top,0),r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
+            if(display_) { // On the chosen screen: at its corner, when the window is not on it.
+                MONITORINFO monitor{};monitor.cbSize=sizeof monitor;
+                if(GetMonitorInfoA(chosenMonitor(),&monitor) && MonitorFromWindow(hwnd_,MONITOR_DEFAULTTONEAREST)!=chosenMonitor()) {at.left=monitor.rcMonitor.left+40;at.top=monitor.rcMonitor.top+40;}
+            }
+            SetWindowPos(hwnd_,HWND_TOP,display_?at.left:std::max<LONG>(at.left,0),display_?at.top:std::max<LONG>(at.top,0),r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
         }
     }
     void create() {

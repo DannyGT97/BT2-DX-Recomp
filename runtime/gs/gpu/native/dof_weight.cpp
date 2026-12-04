@@ -4,6 +4,7 @@
 // sprites that read the depth buffer's top byte as T8H through a palette the game uploads each frame and write only the
 // frame's alpha. The palette's alphas are the game's blur per depth. Here the same weights are written scaled by
 // BT2_DOF_STRENGTH (percent; the pass runs only below 100), so the game's own blend blurs less (shaders/dof_weight.comp).
+#include "host/live_flags.h"
 #include "gs/gpu/native/native_pass.h"
 #include "gs/gpu/native/shaders/dof_weight_spv.h"
 #include <algorithm>
@@ -19,6 +20,7 @@ int ceilDiv16(int v) {return (v+15)>>4;}
 
 // The strength in 256ths of the game's weights: BT2_DOF_STRENGTH=<0..99> percent; 256 (the game's) without it.
 std::uint32_t dofStrength() {
+    if(const int live=live_flags::distance_blur.load();live>=0)return std::uint32_t(std::clamp(live,0,100)*256/100); // Set while the game runs.
     const char* setting=std::getenv("BT2_DOF_STRENGTH");
     if(!setting || !*setting)return 256;
     const long percent=std::strtol(setting,nullptr,10);

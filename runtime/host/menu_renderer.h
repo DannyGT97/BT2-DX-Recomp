@@ -52,7 +52,9 @@ public:
                       const DisplayFrame* backdrop=nullptr) {
         prepare(width,height);
         if(screen.browser)return browser(screen,seconds);
+        if(!screen.tabs.empty())return tabbed(screen,seconds,prompt,backdrop);
         const bool over_game=backdrop && backdrop->width,first=(root || screen.first_look) && !over_game;
+        game_=over_game?backdrop:nullptr;
         const std::string heading=first && screen.first_look && screen.status?screen.status():std::string();
         if(screen.panel && !first)return panel(screen,seconds,prompt,over_game);
         // The dark look (2026-11-12): cards, or rows; the in-game menu as rows over the game; the first screen keeps its ring.
@@ -245,7 +247,8 @@ private:
     // A dark page of rows (every launcher page that is not the first screen, a list or cards; the connect screens; the
     // in-game menu over the game, without the logo).
     DisplayFrame rows(const MenuScreen& screen,double seconds,const std::string& prompt,const std::string& heading,bool with_logo) {
-        std::copy(haze_[0].begin(),haze_[0].end(),bits_);
+        background(0);
+        if(game_)blendConvex({0,0,double(width_),0,double(width_),double(height_),0,double(height_)},4,0x00000000u,0.40); // Keeps the text readable over the game.
         SetBkMode(dc_,TRANSPARENT);
         const int w=int(width_);
         const int y=darkHeader(heading,with_logo);
@@ -256,6 +259,188 @@ private:
         DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
         return frame;
     }
+
+    // The background of an in-game screen: the game's picture (kept in its shape and centred, a little darker, black bars
+    // around it) when the menu was opened over a game, else the dark haze `haze`.
+    const DisplayFrame* game_=nullptr;
+    bool side_=false;
+    void background(int haze) {
+        const int w=int(width_),h=int(height_);
+        const DisplayFrame* backdrop=game_;
+        if(backdrop && backdrop->width && backdrop->height && backdrop->bgra.size()>=std::size_t(backdrop->width)*backdrop->height) {
+            std::fill(bits_,bits_+std::size_t(w)*h,0u);
+            const double scale=std::min(double(w)/backdrop->width,double(h)/backdrop->height);
+            const int dw=int(backdrop->width*scale),dh=int(backdrop->height*scale),ox=(w-dw)/2,oy=(h-dh)/2;
+            for(int y=0;y<dh;++y) {
+                const std::uint32_t* source=backdrop->bgra.data()+std::size_t(std::min<int>(int(y/scale),int(backdrop->height)-1))*backdrop->width;
+                std::uint32_t* target=bits_+std::size_t(oy+y)*w+ox;
+                for(int x=0;x<dw;++x) {
+                    const std::uint32_t p=source[std::min<int>(int(x/scale),int(backdrop->width)-1)];
+                    target[x]=((((p>>16)&255)*7/10)<<16)|((((p>>8)&255)*7/10)<<8)|((p&255)*7/10);
+                }
+            }
+        } else std::copy(haze_[haze].begin(),haze_[haze].end(),bits_);
+    }
+
+
+public:
+    // The in-game menu as a panel of its own (the game runs and shows around it, see host/overlay.h): the screen drawn into
+    // `width` x `height` pixels, opaque, the same look as the settings window. A screen with tabs shows its tab bar.
+    DisplayFrame side(const MenuScreen& screen,unsigned width,unsigned height,double seconds,const std::string& prompt={}) {
+        prepare(width,height);
+        side_=true;
+        auto frame=tabbed(screen,seconds,prompt,nullptr);
+        side_=false;
+        return frame;
+    }
+private:
+    // A window with tabs (MenuScreen::tabs), after the BT4 recomp's settings: the game's picture stays visible behind a
+    // translucent panel; the tab bar (the open tab orange, a locked one grey with a padlock), then the open tab's lines:
+    // a check box for an on/off setting, a slider for a number, a drop-down for a choice.
+    DisplayFrame tabbed(const MenuScreen& screen,double seconds,const std::string& prompt,const DisplayFrame* backdrop) {
+        const int w=int(width_),h=int(height_);
+        game_=backdrop;
+        if(side_)std::fill(bits_,bits_+std::size_t(w)*h,0x00080C18u);else background(0);
+        SetBkMode(dc_,TRANSPARENT);
+        const int unit=side_?std::max(h/23,12):h/24,pad=unit*2/3;
+        const bool has_tabs=!screen.tabs.empty();
+        const int left=side_?0:w*9/100,right=side_?w:w*91/100,top=side_?0:h*7/100,bottom=side_?h:h*91/100;
+        const auto rect=[&](int x0,int y0,int x1,int y1,std::uint32_t colour,double alpha) {
+            blendConvex({double(x0),double(y0),double(x1),double(y0),double(x1),double(y1),double(x0),double(y1)},4,colour,alpha);
+        };
+        const auto stroke=[&](double x0,double y0,double x1,double y1,double t,std::uint32_t colour,double alpha) {
+            const double dx=x1-x0,dy=y1-y0,len=std::max(std::sqrt(dx*dx+dy*dy),0.001),nx=-dy/len*t/2,ny=dx/len*t/2;
+            blendConvex({x0+nx,y0+ny,x1+nx,y1+ny,x1-nx,y1-ny,x0-nx,y0-ny},4,colour,alpha);
+        };
+        const auto triangle=[&](double x0,double y0,double x1,double y1,double x2,double y2,std::uint32_t colour,double alpha) {
+            blendConvex({x0,y0,x1,y1,x2,y2,x2,y2},3,colour,alpha);
+        };
+        rect(left,top,right,bottom,0x00080C18u,side_?1.0:0.74);
+        rect(left,top,right,top+2,0x00E8962Eu,0.9);
+        if(side_) { // A side panel: an edge toward the game and a lighter band along it.
+            rect(left,top,left+3,bottom,0x00E8962Eu,0.9);
+            rect(left+3,top,right,top+unit*2+unit/3+unit*3/2+unit/2,0x00101830u,1.0);
+        }
+        textCentred(screen.title,(left+right)/2,top+unit/3,title_,RGB(244,244,248));
+        if(!side_) {stroke(right-pad*2,top+unit/2,right-pad,top+unit*3/2,2,0x00D8DCE8u,0.9);stroke(right-pad,top+unit/2,right-pad*2,top+unit*3/2,2,0x00D8DCE8u,0.9);}
+        // The tab bar: one font size for all tabs, small enough for them to fit.
+        const int bar=right-left-2*pad,tab_y=top+unit*2+unit/3,tab_h=has_tabs?unit*3/2:0;
+        int tab_size=unit*8/10;HFONT tab_font=listFont(tab_size);int total=0;
+        for(;has_tabs;) {
+            tab_font=listFont(tab_size);total=0;
+            for(const auto& t:screen.tabs)total+=extent(t.name,tab_font)+unit*2/3+(t.locked?unit*4/5:0)+unit/4;
+            if(total<=bar || tab_size<=(side_?unit*3/5:unit*2/5))break;
+            --tab_size;
+        }
+        int tx=left+pad;
+        // In a side panel the tabs do not all fit: a strip of them around the open one, with marks for those out of sight.
+        unsigned first_tab=0,last_tab=unsigned(screen.tabs.size());
+        if(side_ && has_tabs && total>bar) {
+            std::vector<int> widths;
+            for(const auto& t:screen.tabs)widths.push_back(extent(t.name,tab_font)+unit*2/3+(t.locked?unit*4/5:0)+unit/4);
+            first_tab=screen.tab;int used=widths[screen.tab];
+            while(first_tab>0 && used+widths[first_tab-1]<=bar-unit) {--first_tab;used+=widths[first_tab];}
+            last_tab=screen.tab+1;
+            while(last_tab<screen.tabs.size() && used+widths[last_tab]<=bar-unit) {used+=widths[last_tab];++last_tab;}
+            if(first_tab>0)text("<",left+pad/3,tab_y+tab_h/4,tab_font,RGB(232,150,46));
+            if(last_tab<screen.tabs.size())text(">",right-pad,tab_y+tab_h/4,tab_font,RGB(232,150,46));
+            tx=left+pad+unit/3;
+        }
+        for(unsigned n=first_tab;n<last_tab;++n) {
+            const auto& t=screen.tabs[n];
+            const int tw=extent(t.name,tab_font)+unit*2/3+(t.locked?unit*4/5:0);
+            const bool open=n==screen.tab;
+            rect(tx,tab_y,tx+tw,tab_y+tab_h,open?0x00E8962Eu:t.locked?0x00141824u:0x00243A5Cu,open?0.95:t.locked?0.8:0.88);
+            const COLORREF colour=open?RGB(28,18,6):t.locked?RGB(96,102,116):RGB(214,222,236);
+            const int ty=tab_y+(tab_h-tab_size*4/3)/2;
+            if(open)plainText(t.name,tx+unit/3,ty,tab_font,colour);else text(t.name,tx+unit/3,ty,tab_font,colour);
+            if(t.locked) { // A padlock: a body and a shackle.
+                const int lx=tx+unit/3+extent(t.name,tab_font)+unit/4,ly=tab_y+tab_h/2;
+                rect(lx,ly-unit/8,lx+unit/2,ly+unit/3,0x007A8296u,0.95);
+                stroke(lx+unit/8,ly-unit/8,lx+unit/8,ly-unit/3,2,0x007A8296u,0.95);stroke(lx+unit*3/8,ly-unit/8,lx+unit*3/8,ly-unit/3,2,0x007A8296u,0.95);
+                stroke(lx+unit/8,ly-unit/3,lx+unit*3/8,ly-unit/3,2,0x007A8296u,0.95);
+            }
+            tx+=tw+unit/4;
+        }
+        if(has_tabs)rect(left+pad,tab_y+tab_h+unit/4,right-pad,tab_y+tab_h+unit/4+1,0x00E8962Eu,0.7);
+        // The lines.
+        const unsigned count=unsigned(screen.entries.size());
+        const int y0=has_tabs?tab_y+tab_h+unit:top+unit*3,foot=unit*5,row=unit*13/10;
+        HFONT entry_font=listFont(unit*9/10);
+        const unsigned room=unsigned(std::max((bottom-foot-y0)/row,1));
+        unsigned first=0;
+        if(count>room) {first=screen.highlighted>room/2?screen.highlighted-room/2:0;if(first+room>count)first=count-room;}
+        const double pulse=0.5+0.5*std::sin(seconds*3.0);
+        const int control_w=(right-left)*(side_?48:34)/100,cx1=right-pad*3/2,cx0=cx1-control_w;
+        int y=y0;
+        for(unsigned n=first;n<count && n<first+room;++n,y+=row) {
+            const auto& e=screen.entries[n];
+            const bool on=n==screen.highlighted,usable=e.usable();
+            if(on)rect(left+pad/2,y,right-pad/2,y+row-2,0x0060A8F0u,0.22+0.06*pulse);
+            const COLORREF colour=!usable?RGB(90,96,110):on?RGB(BYTE(120+30*pulse),BYTE(210+20*pulse),255):RGB(206,212,224);
+            const int ty=y+(row-unit*9/10*4/3)/2;
+            int lx=left+pad*3/2;
+            if(e.kind==MenuEntry::Kind::Toggle) {
+                const int box=row*6/10,bx=lx,by=y+(row-box)/2;
+                const bool checked=e.checked && e.checked();
+                rect(bx,by,bx+box,by+box,checked?0x00E8962Eu:0x00243A5Cu,usable?0.95:0.5);
+                rect(bx,by,bx+box,by+1,0x00A8B4CCu,0.6);rect(bx,by+box-1,bx+box,by+box,0x00A8B4CCu,0.6);rect(bx,by,bx+1,by+box,0x00A8B4CCu,0.6);rect(bx+box-1,by,bx+box,by+box,0x00A8B4CCu,0.6);
+                if(checked) {
+                    stroke(bx+box*0.2,by+box*0.52,bx+box*0.42,by+box*0.75,box/7.0+1,0x00FFFFFFu,0.98);
+                    stroke(bx+box*0.42,by+box*0.75,bx+box*0.82,by+box*0.25,box/7.0+1,0x00FFFFFFu,0.98);
+                }
+                lx=bx+box+unit*2/3;
+            }
+            const std::string label=fit(e.label,entry_font,(e.kind==MenuEntry::Kind::Toggle?right-lx-pad:cx0-lx-pad));
+            if(usable)text(label,lx,ty,entry_font,colour);else plainText(label,lx,ty,entry_font,colour);
+            const std::string value=e.value?e.value():std::string();
+            if(e.kind==MenuEntry::Kind::Slider) {
+                const double f=e.fraction?std::min(std::max(e.fraction(),0.0),1.0):0.0;
+                const int track_w=control_w*68/100,bx=cx0,by=y+row/2-unit/8;
+                rect(bx,by,bx+track_w,by+unit/4,0x00243A5Cu,usable?0.95:0.5);
+                rect(bx,by,bx+int(track_w*f),by+unit/4,0x00E8962Eu,usable?0.95:0.4);
+                const int kx=bx+int(track_w*f);
+                rect(kx-unit/6,y+row/2-unit*3/8,kx+unit/6,y+row/2+unit*3/8,0x00F4B860u,usable?1.0:0.5);
+                textRight(value,cx1,ty,entry_font,!usable?RGB(90,96,110):on?RGB(240,240,244):RGB(170,184,204));
+            } else if(e.kind==MenuEntry::Kind::Choice || (e.kind==MenuEntry::Kind::Plain && e.adjust && !e.confirm && !value.empty())) {
+                const int by=y+row/10,bh=row*8/10;
+                rect(cx0,by,cx1,by+bh,0x00243A5Cu,usable?0.92:0.5);
+                rect(cx0,by+bh-2,cx1,by+bh,on?0x00E8962Eu:0x006C7C98u,0.9);
+                const std::string shown=fit(value,entry_font,control_w-unit*2);
+                text(shown,cx0+unit/2,ty,entry_font,!usable?RGB(90,96,110):RGB(236,238,244));
+                triangle(cx1-unit*7/10,by+bh/2-unit/6,cx1-unit/5,by+bh/2-unit/6,cx1-unit*9/20,by+bh/2+unit/6,0x00D8DCE8u,usable?0.95:0.4);
+            } else if(e.kind==MenuEntry::Kind::Plain && !value.empty()) {
+                textRight(fit(value,entry_font,control_w),cx1,ty,entry_font,!usable?RGB(90,96,110):on?RGB(240,240,244):RGB(150,170,190));
+            } else if(e.kind==MenuEntry::Kind::Plain && e.confirm && usable) {
+                triangle(cx1-unit/2,y+row/2-unit/4,cx1-unit/2,y+row/2+unit/4,cx1-unit/5,y+row/2,0x00B8C4D8u,0.9);
+            }
+        }
+        if(count>room) { // A scroll bar at the right.
+            const int th=bottom-foot-y0,bh=std::max(th*int(room)/int(count),unit);
+            rect(right-pad/3-3,y0,right-pad/3,y0+th,0x00243A5Cu,0.7);
+            rect(right-pad/3-3,y0+(th-bh)*int(first)/std::max(int(count-room),1),right-pad/3,y0+(th-bh)*int(first)/std::max(int(count-room),1)+bh,0x00E8962Eu,0.9);
+        }
+        // The chosen line's note (or the prompt), over the keys.
+        const std::string note=!prompt.empty()?prompt:screen.entries[screen.highlighted].note;
+        if(!note.empty()) {
+            const int room_w=right-left-2*pad;std::vector<std::string> lines;std::string line;std::size_t at=0;
+            while(at<note.size()) {
+                const auto space=note.find(' ',at);
+                const std::string word=note.substr(at,space==std::string::npos?std::string::npos:space-at);
+                const std::string longer=line.empty()?word:line+" "+word;
+                if(!line.empty() && extent(longer,note_)>room_w) {lines.push_back(line);line=word;} else line=longer;
+                at=space==std::string::npos?note.size():space+1;
+            }
+            if(!line.empty())lines.push_back(line);
+            int ny=bottom-unit*7/2-(int(std::min<std::size_t>(lines.size(),2))-1)*unit*4/5;
+            for(std::size_t i=0;i<lines.size() && i<2;++i,ny+=unit*4/5)text(fit(lines[i],note_,room_w),left+pad,ny,note_,!prompt.empty()?RGB(255,225,120):RGB(176,186,204));
+        }
+        rect(left+pad,bottom-unit*7/4,right-pad,bottom-unit*7/4+1,0x006C7C98u,0.5);
+        text(side_?(has_tabs?"Arrows: move   Enter: choose   Esc: back   Q / E: tab":"Arrows: move   Enter: choose   Esc: back"):"D-pad: move    Cross / Enter: choose    Circle / Esc: back    L1 / R1 (Q / E): tab",left+pad,bottom-unit*3/2,note_,RGB(190,198,214));
+        DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
+        return frame;
+    }
+
     // A panel screen (MenuScreen::panel): a dark translucent panel at the right of the fan, the title in yellow with the
     // status in a pill at its right, gold headings over the groups, each entry's value at the right of its line, the chosen
     // line on a light band.

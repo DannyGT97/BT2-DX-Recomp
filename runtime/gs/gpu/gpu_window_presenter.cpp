@@ -4,6 +4,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include "host/live_flags.h"
 #include <windows.h>
 #include "gs/gpu/gpu_window_presenter.h"
 #include "gs/gpu/native/shaders/present_scale_spv.h"
@@ -97,6 +98,7 @@ struct GpuWindowPresenter::State {
     std::unique_ptr<Vulkan::WSI> wsi;
     Vulkan::ImageHandle enlarged; // The picture at whole multiples of its size, kept while the size stays.
     Vulkan::ImageHandle copy,scaled; // scaleSharp: the picture copied to be sampled, and scaled; kept while the sizes stay.
+    bool mode_set=false,variable_refresh=false;
     ~State() {enlarged.reset();copy.reset();scaled.reset();wsi.reset();} // The swapchain goes before its platform.
 };
 
@@ -114,16 +116,16 @@ GpuWindowPresenter::~GpuWindowPresenter() {
 }
 
 void GpuWindowPresenter::show(void* window,const DisplayFrame* frame,Rect at,unsigned client_width,unsigned client_height,bool smooth,
-                              const DisplayFrame& status,Rect status_at) {
+                              const DisplayFrame& status,Rect status_at,const DisplayFrame& extra,Rect extra_at) {
     Request request;
     request.window=window;request.at=at;request.client_width=client_width;request.client_height=client_height;request.smooth=smooth;
-    request.status=status;request.status_at=status_at;
+    request.status=status;request.status_at=status_at;request.extra=extra;request.extra_at=extra_at;
     if(frame)request.frame=*frame;else request.picture=renderer_picture_();
     {
         std::lock_guard guard(lock_);
         if(failure_) {auto failure=failure_;failure_=nullptr;std::rethrow_exception(failure);}
         layout_.emplace();layout_->window=window;layout_->at=at;layout_->client_width=client_width;layout_->client_height=client_height;layout_->smooth=smooth;
-        layout_->status=status;layout_->status_at=status_at; // The status line (frame rate, fast forward) on every picture.
+        layout_->status=status;layout_->status_at=status_at;layout_->extra=extra;layout_->extra_at=extra_at; // The status line (frame rate, fast forward) on every picture.
         if(next_at_) {request.present_at=*next_at_;next_at_.reset();}
         request.due=std::max(std::chrono::steady_clock::now(),request.present_at);request.free_run=free_run_;
         request.queued_us=std::chrono::duration_cast<std::chrono::microseconds>(request.due.time_since_epoch()).count();
@@ -197,6 +199,7 @@ void GpuWindowPresenter::run() {
             while(std::chrono::steady_clock::now()<at)YieldProcessor();
             last_present_=std::chrono::steady_clock::now();
             if(!state_->wsi->end_frame())throw std::runtime_error("GPU presenter: presenting failed");
+            ++presented_;
             logPresent(request.queued_us,done);
             std::lock_guard guard(lock_);last_shown_=std::move(request);
         }
@@ -259,14 +262,22 @@ bool GpuWindowPresenter::present(const Request& request,Vulkan::Fence& done) {
         // its time. A fixed refresh rounds it to whole refreshes instead (at 144 Hz a field's picture stays 2 or 3
         // refreshes, 13.9 or 20.8 ms: uneven motion) and queues it behind the last (docs/plans/graphics/
         // HIGH_FRAME_RATE_PLAN.md, the user's report of 2026-11-03).
-        static const bool variable_refresh=std::getenv("BT2_VARIABLE_REFRESH") && std::string_view(std::getenv("BT2_VARIABLE_REFRESH"))=="1";
-        if(s.wsi->uses_dxgi() && !variable_refresh)s.wsi->set_present_mode(Vulkan::PresentMode::SyncToVBlank);
+        s.mode_set=false; // The present mode of the DXGI swapchain is chosen just below, and again when the player changes it.
+    }
+    if(s.wsi->uses_dxgi()) {
+        static const bool variable_refresh_at_start=std::getenv("BT2_VARIABLE_REFRESH") && std::string_view(std::getenv("BT2_VARIABLE_REFRESH"))=="1";
+        const int live=live_flags::variable_refresh.load();
+        const bool variable_refresh=live>=0?live==1:variable_refresh_at_start; // The setting can change while the game runs.
+        if(!s.mode_set || s.variable_refresh!=variable_refresh) {
+            s.wsi->set_present_mode(variable_refresh?Vulkan::PresentMode::UnlockedMaybeTear:Vulkan::PresentMode::SyncToVBlank);
+            s.variable_refresh=variable_refresh;s.mode_set=true;
+        }
     }
     s.platform->size(client_width,client_height);
     auto& device=*device_;
     if(!s.wsi->begin_frame())throw std::runtime_error("GPU presenter: the swapchain was lost");
     // The source: a picture of the processor's uploaded for this frame, or the renderer's scanout.
-    Vulkan::ImageHandle uploaded,status_image;
+    Vulkan::ImageHandle uploaded,status_image,extra_image;
     const auto upload=[&](const DisplayFrame& picture) {
         auto info=Vulkan::ImageCreateInfo::immutable_2d_image(picture.width,picture.height,VK_FORMAT_B8G8R8A8_UNORM);
         info.usage=VK_IMAGE_USAGE_TRANSFER_SRC_BIT;info.initial_layout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -277,6 +288,7 @@ bool GpuWindowPresenter::present(const Request& request,Vulkan::Fence& done) {
     if(frame) {if(frame->width)uploaded=upload(*frame);source=uploaded.get();}
     else source=request.picture.get();
     if(status.width)status_image=upload(status);
+    if(request.extra.width)extra_image=upload(request.extra);
     auto& target=device.get_swapchain_view().get_image();
     const int width=int(target.get_width()),height=int(target.get_height());
     auto cmd=device.request_command_buffer();
@@ -330,6 +342,7 @@ bool GpuWindowPresenter::present(const Request& request,Vulkan::Fence& done) {
     }
     if(source)blit(*source,at,smooth?VK_FILTER_LINEAR:VK_FILTER_NEAREST);
     if(status_image)blit(*status_image,status_at,VK_FILTER_NEAREST);
+    if(extra_image)blit(*extra_image,request.extra_at,VK_FILTER_NEAREST);
     cmd->image_barrier(target,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
         VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_NONE,0);
     cmd->swapchain_touch_in_stages(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);

@@ -36,9 +36,13 @@ public:
     // Pictures kept for showing later (the delayed pictures of 60 fps battles): the last scanout into one of
     // held_slots slots, and the window shows `source`'s held picture in `slot` (showHeld with slot -1: its
     // last scanout again, as showPictureOf).
-    static constexpr unsigned held_slots=4;
+    static constexpr unsigned held_slots=10;
     void holdPicture(unsigned slot);
     void showHeld(const GpuGsBackend* source,int slot);
+    // The autosave's freeze (probe/autosave.h): the window keeps showing the held picture in `slot` whatever the renderer draws
+    // next (the game's question boxes stay out of the picture), until unfreeze(); the in-between pictures are not shown meanwhile.
+    void freeze(unsigned slot);
+    void unfreeze();
     // From `source`'s own thread: its last picture shown in this renderer's window `after` the picture before it
     // was presented (GpuWindowPresenter::showPicture; the window's layout as last shown). False without a window.
     bool presentPictureOf(const GpuGsBackend& source,std::chrono::steady_clock::duration after);
@@ -98,6 +102,8 @@ public:
                           const std::filesystem::path& overrides={});
     std::string hdTextureSummary() const;
     std::string nativePassSummary() const; // gs/gpu/native/native_passes.h
+    void setSuperSampling(unsigned samples); // Another internal resolution from the next frame on (1, 2, 4, 8, 16); between two frames.
+    void refreshNativePasses();            // The native passes on or off again from the live settings (host/live_flags.h).
     HdTexturePack* hdTexturePack(); // The pack (null without one), for tests.
     // The second renderer draws with `primary`'s pack (one copy in video memory), named by its own `names`;
     // `late_palettes`: it draws each frame after the primary's flip, so the palettes the primary drew reach

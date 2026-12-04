@@ -75,6 +75,7 @@ public:
     // processor is too slow for them: it throws, and the caller turns them off. (Before 2026-11-10 17 waits in 64 flips
     // turned them off for the rest of the session: the user's online fight lost 60 fps after one such super attack.)
     void keepPace();
+    void setSuperSampling(unsigned samples) {try {thread_.drain();} catch(...) {} mirror_.setSuperSampling(samples);} // The second renderer's internal resolution, as the main one's.
     static constexpr unsigned rest_flips=90;
     unsigned rests=0; // Heavy stretches rested.
     // Whether the frame is done (without waiting) and its in-between picture is ready.

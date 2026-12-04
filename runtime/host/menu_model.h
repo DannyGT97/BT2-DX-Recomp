@@ -2,13 +2,14 @@
 // and the in-game overlay (docs/plans/launcher/LAUNCHER_PLAN.md). A menu is a stack of screens; a
 // screen is a title and entries. Entries act through small callbacks, so the menu owns no settings.
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
-enum class MenuKey {Up,Down,Left,Right,Confirm,Back};
+enum class MenuKey {Up,Down,Left,Right,Confirm,Back,PrevTab,NextTab};
 // What an entry of a browser screen is drawn as.
 enum class MenuIcon {None,Disc,NoDisc,Card,CardImage,NewCard};
 
@@ -25,7 +26,27 @@ struct MenuEntry {
     // A big card (on a first-look screen): consecutive cards make a row, Left and Right move along it, Up and Down leave
     // it; `card_text` is its lines under the label ('\n' between them).
     bool card=false;std::string card_text;
+    // How a tabbed screen draws it: a check box (`checked`), a slider (`fraction`, 0 to 1), a drop-down (a value that
+    // the arrows change), or a plain line (an action).
+    enum class Kind {Plain,Toggle,Slider,Choice};
+    Kind kind=Kind::Plain;
+    // A drop-down (Confirm opens its list on a screen of its own; Left and Right still step through it): the options, the
+    // chosen one and what choosing one does.
+    std::vector<std::string> options;
+    std::function<unsigned()> current;
+    std::function<void(unsigned)> select;
+    std::function<bool()> checked;
+    std::function<double()> fraction;
     bool usable() const {return enabled && (!available || available());}
+};
+
+// A page of a tabbed screen (MenuScreen::tabs). A locked tab is shown but cannot be entered: what it will hold is not
+// configurable yet.
+struct MenuTab {
+    std::string name;
+    std::vector<MenuEntry> entries;
+    bool locked=false;
+    unsigned highlighted=0;
 };
 
 struct MenuScreen {
@@ -42,6 +63,10 @@ struct MenuScreen {
     // Drawn in the first screen's look (black, the ring, the logo, the list beside it) though not the first screen, with
     // Back (the user, 2026-11-12: the online pages as the launcher's first screen, not a panel of another style).
     bool first_look=false;
+    // Drawn as a window with tabs (L1 / R1 change the tab): `entries` and `highlighted` hold the open tab's page; the
+    // other tabs keep theirs here. A tab is chosen with Menu::open (the first one that is not locked) and the tab keys.
+    std::vector<MenuTab> tabs;
+    unsigned tab=0;
 };
 
 class Menu {
@@ -49,6 +74,11 @@ public:
     std::function<void()> on_leave_root; // Back on the first screen.
 
     void open(MenuScreen screen) {
+        if(!screen.tabs.empty()) {
+            unsigned first=0;while(first<screen.tabs.size() && (screen.tabs[first].locked || screen.tabs[first].entries.empty()))++first;
+            if(first==screen.tabs.size())throw std::runtime_error("Tabbed menu screen without an open tab: "+screen.title);
+            screen.tab=first;screen.entries=screen.tabs[first].entries;
+        }
         if(screen.entries.empty())throw std::runtime_error("Menu screen without entries: "+screen.title);
         screen.highlighted=0;
         while(screen.highlighted<screen.entries.size() && !screen.entries[screen.highlighted].usable())++screen.highlighted;
@@ -93,10 +123,36 @@ public:
             break;
         case MenuKey::Confirm: {
             const auto entry=s.entries[s.highlighted];
+            if(!entry.options.empty() && !entry.confirm) { // The drop-down's list: a screen of its own, the chosen option marked.
+                MenuScreen list;list.title=entry.label;
+                for(unsigned n=0;n<entry.options.size();++n) {
+                    MenuEntry option;option.label=entry.options[n];option.kind=MenuEntry::Kind::Toggle;
+                    const auto current=entry.current;option.checked=[current,n]{return current && current()==n;};
+                    const auto select=entry.select;option.confirm=[this,select,n]{if(select)select(n);close();};
+                    list.entries.push_back(std::move(option));
+                }
+                const unsigned chosen=entry.current?std::min<unsigned>(entry.current(),unsigned(entry.options.size())-1):0;
+                open(std::move(list));stack_.back().highlighted=chosen;
+                break;
+            }
             if(entry.confirm)entry.confirm();else if(entry.adjust)entry.adjust(1);
             break;
         }
         case MenuKey::Back: close();break;
+        case MenuKey::PrevTab: case MenuKey::NextTab: {
+            const auto count=unsigned(s.tabs.size());
+            if(count<2)break;
+            unsigned to=s.tab;
+            do to=(to+(key==MenuKey::NextTab?1:count-1))%count;
+            while(to!=s.tab && (s.tabs[to].locked || s.tabs[to].entries.empty()));
+            if(to==s.tab)break;
+            s.tabs[s.tab].highlighted=s.highlighted;
+            s.tab=to;s.entries=s.tabs[to].entries;
+            s.highlighted=std::min<unsigned>(s.tabs[to].highlighted,unsigned(s.entries.size()-1));
+            while(s.highlighted<s.entries.size() && !s.entries[s.highlighted].usable())++s.highlighted;
+            if(s.highlighted>=s.entries.size())s.highlighted=0;
+            break;
+        }
         }
     }
 
@@ -110,7 +166,8 @@ inline MenuEntry menuAction(std::string label,std::function<void()> action,std::
 }
 inline MenuEntry menuToggle(std::string label,bool& value,std::string note={}) {
     MenuEntry e;e.label=std::move(label);e.note=std::move(note);
-    e.value=[&value]{return std::string(value?"On":"Off");};e.adjust=[&value](int){value=!value;};return e;
+    e.value=[&value]{return std::string(value?"On":"Off");};e.adjust=[&value](int){value=!value;};
+    e.kind=MenuEntry::Kind::Toggle;e.checked=[&value]{return value;};return e;
 }
 // A number from `low` to `high` in steps of `step`; it stops at the ends.
 inline MenuEntry menuNumber(std::string label,unsigned& value,unsigned low,unsigned high,unsigned step,std::string unit={},std::string note={}) {
@@ -121,5 +178,6 @@ inline MenuEntry menuNumber(std::string label,unsigned& value,unsigned low,unsig
         else value=value<low+step?low:value-step;
     };
     e.confirm=[]{}; // Confirm does nothing on a number.
+    e.kind=MenuEntry::Kind::Slider;e.fraction=[&value,low,high]{return high>low?double(std::min(std::max(value,low),high)-low)/double(high-low):0.0;};
     return e;
 }

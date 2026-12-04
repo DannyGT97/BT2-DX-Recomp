@@ -54,8 +54,11 @@ public:
     void playerCreated(std::uint32_t handle,std::uint32_t first,std::uint32_t second) {players_[handle]=Player{{first,second}};destroyed_.erase(handle);}
     // Stream command 4: the player's sampling rate. A block is 0x400 bytes at 48 kHz and scales with the rate.
     void rate(std::uint32_t player,std::uint32_t hertz) {
-        if(!hertz || hertz>48000 || (std::uint64_t(block_bytes)*hertz)%48000)throw std::runtime_error("CRI player rate "+std::to_string(hertz)+" is not modelled");
-        known(players_,player,"CRI rate command for an unknown player").block=std::uint32_t(std::uint64_t(block_bytes)*hertz/48000);
+        // Rates that divide 48 kHz give whole blocks (the retail game's); any other rate up to 48 kHz (the DX disc has 32 kHz
+        // streams) gives a block that is not a whole number of bytes: the bytes of each block are then carried (Player::rest).
+        if(!hertz || hertz>48000)throw std::runtime_error("CRI player rate "+std::to_string(hertz)+" is not modelled");
+        auto& p=known(players_,player,"CRI rate command for an unknown player");
+        p.block=std::uint32_t(std::uint64_t(block_bytes)*hertz/48000);p.hertz=hertz;p.rest=0;
     }
 
     // Stream command 5 {player, .., volume}: the player's volume, clamped to 0..255 as the original does
@@ -120,7 +123,11 @@ public:
         for(auto& [handle,p]:players_) {
             if(!p.playing)continue;
             p.clock+=field_ticks;const unsigned blocks=unsigned(p.clock/block_ticks);p.clock%=block_ticks;
-            for(auto& [source,s]:sources_)if(s.buffer==p.buffers[0] || s.buffer==p.buffers[1])s.due+=blocks*p.block;
+            // The bytes of these blocks at the player's rate; a whole number of 16-bit samples, the rest carried on.
+            const std::uint64_t total=std::uint64_t(blocks)*block_bytes*p.hertz+p.rest;
+            std::uint32_t bytes=std::uint32_t(total/48000);p.rest=std::uint32_t(total%48000);
+            if(bytes&1) {--bytes;p.rest+=48000;}
+            for(auto& [source,s]:sources_)if(s.buffer==p.buffers[0] || s.buffer==p.buffers[1])s.due+=bytes;
             played_blocks+=blocks;
         }
     }
@@ -138,7 +145,7 @@ public:
                 else out.push_back({s.ee_object,front.address,take});
                 if(&budget==&s.due && on_audible)for(const auto& [player,p]:players_)for(unsigned side=0;side<2;++side)
                     if(p.buffers[side]==s.buffer) {
-                        const auto g=gains(p.volume,p.pan[side]);const auto hertz=std::uint32_t(std::uint64_t(p.block)*48000/block_bytes);
+                        const auto g=gains(p.volume,p.pan[side]);const auto hertz=p.hertz;
                         const std::array<int,4> kind{int(p.channels),int(p.volume),p.pan[side],int(hertz)};
                         if(mixes.size()<256 || mixes.count(kind))mixes[kind]+=take;
                         on_audible({handle,g[0],g[1],p.channels==1,hertz,front.address,take});
@@ -162,7 +169,7 @@ private:
     // last_written: one more than the field of the last data written (0: none yet).
     struct Source {std::uint32_t buffer=0,ee_object=0,due=0,flush=0;unsigned channel=0;std::deque<Stretch> written;};
     struct Player {
-        std::array<std::uint32_t,2> buffers{};bool playing=false;std::uint64_t clock=0;std::uint32_t block=block_bytes;
+        std::array<std::uint32_t,2> buffers{};bool playing=false;std::uint64_t clock=0;std::uint32_t block=block_bytes,hertz=48000,rest=0;
         unsigned volume=255,channels=2;std::array<int,2> pan{};
     };
     std::map<std::uint32_t,Source> sources_;

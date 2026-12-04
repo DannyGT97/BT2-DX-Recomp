@@ -7,6 +7,8 @@
 // Both then run the runtime program (bt2-entry-probe, next to this one) as a player's run: window,
 // sound, live input, the GPU renderer, the settings file. It needs only the player's disc image.
 // When the player chooses "Quit to the launcher" in the game, the launcher comes back.
+#include <chrono>
+#include <ctime>
 #include "host/game_folders.h"
 #include "host/launcher.h"
 #include "host/player_session.h"
@@ -54,6 +56,7 @@ bool showsWindow(DWORD process_id) {
 DWORD runGame(const fs::path& root,const fs::path& settings_path,const Settings& settings,const GameFolders& folders,const fs::path& log,
               const std::string& online,ViewerWindow* launcher) {
     const fs::path runtime=programFolder()/"bt2-entry-probe.exe";
+    fs::path debug_folder; // The debug log's folder of this run (settings.debug_log).
     std::error_code error;
     if(!fs::is_regular_file(runtime,error))throw std::runtime_error("The runtime program is missing: "+runtime.string());
     // STOP_REPORT DISC_IMAGE, as the runtime's command line is defined.
@@ -66,15 +69,36 @@ DWORD runGame(const fs::path& root,const fs::path& settings_path,const Settings&
     SetEnvironmentVariableA("BT2_NET_UPNP",online.empty() || !settings.online_upnp?nullptr:"1");
     // The picture settings the renderer takes at its start: HD textures (when a pack is there) and super-sampling.
     const fs::path pack=settings.hd_textures?folders.texturePack():fs::path{};
-    SetEnvironmentVariableW(L"BT2_HD_TEXTURES",pack.empty()?nullptr:pack.wstring().c_str());
+    // The pack's folder with the video memory its cache may use: the renderer's own default (half the card's free memory) filled the card on
+    // a long play, and the game fell to 2-5 fps once the memory ran out (the debug logs of 2026-12-04).
+    const std::wstring pack_value=pack.empty()?std::wstring():pack.wstring()+L":"+std::to_wstring(settings.hd_budget);
+    SetEnvironmentVariableW(L"BT2_HD_TEXTURES",pack.empty()?nullptr:pack_value.c_str());
     SetEnvironmentVariableA("BT2_HD_BUTTONS",settings.playstation_buttons?nullptr:"xbox");
     SetEnvironmentVariableA("BT2_SUPER_SAMPLING",std::to_string(settings.super_sampling).c_str());
     SetEnvironmentVariableA("BT2_GAME_PATCHES",settings.widescreen?"widescreen":nullptr); // ee/game_patches.h
     SetEnvironmentVariableA("BT2_SIXTY_FPS",settings.sixty_fps?"1":nullptr); // gs/gpu/in_between_frames.h
     SetEnvironmentVariableA("BT2_NATIVE_PASSES",settings.hd_outline?nullptr:"-ink-edges"); // gs/gpu/native/native_passes.h
-    SetEnvironmentVariableA("BT2_DOF_STRENGTH",settings.light_depth_of_field?"25":nullptr); // gs/gpu/native/dof_weight.cpp
+    SetEnvironmentVariableA("BT2_DOF_STRENGTH",settings.light_depth_of_field && settings.distance_blur==100?"25":settings.distance_blur<100?std::to_string(settings.distance_blur).c_str():nullptr); // gs/gpu/native/dof_weight.cpp
     SetEnvironmentVariableA("BT2_FAST_LOADING",settings.fast_loading?"1":nullptr); // host/loading_skip.h
     // Quick start (probe/quick_start.h): not for an online battle; the return to the title (BT2_QUICK_TITLE) keeps the title.
+    SetEnvironmentVariableW(L"BT2_TEXTURE_DUMP",settings.texture_dump && settings.hd_textures?(programFolder()/"textures-missing").wstring().c_str():nullptr);
+    // The debug log (host/debug_log.h): a folder per run, named by the date and time.
+    if(settings.debug_log) {
+        const auto now=std::chrono::system_clock::now();const std::time_t t=std::chrono::system_clock::to_time_t(now);std::tm local{};localtime_s(&local,&t);
+        char name[40];std::strftime(name,sizeof name,"%Y-%m-%d_%H-%M-%S",&local);
+        debug_folder=root/"user"/"debug"/name;
+        std::error_code made;fs::create_directories(debug_folder,made);
+    }
+    // With the debug log, the game's own thread is also sampled (host/sample_profiler.h): where the program itself spends its time, written
+    // to host-samples.txt when the run ends; tools/perf/profile_report.py turns it into function names with the linker's map file.
+    SetEnvironmentVariableW(L"BT2_SAMPLE_PROFILE",debug_folder.empty()?nullptr:(debug_folder/"host-samples.txt").wstring().c_str());
+    SetEnvironmentVariableW(L"BT2_SAMPLE_PROFILE_THREADS",debug_folder.empty()?nullptr:(debug_folder/"host-samples").wstring().c_str()); // The GS threads too.
+    SetEnvironmentVariableA("BT2_SAMPLE_WINDOW_S",debug_folder.empty()?nullptr:"10"); // One file per ten seconds, so a slow stretch is told apart.
+    SetEnvironmentVariableA("BT2_SAMPLE_FROM",debug_folder.empty()?nullptr:"1");
+    SetEnvironmentVariableA("BT2_DEBUG_CALLS",settings.debug_log && settings.debug_calls?"1":nullptr);
+    SetEnvironmentVariableW(L"BT2_DEBUG_LOG",debug_folder.empty()?nullptr:debug_folder.wstring().c_str());
+    SetEnvironmentVariableA("BT2_QUAD_SCANOUT",settings.super_sampling==16 && settings.quad_scanout?"1":nullptr); // probe/entry_probe.cpp
+    SetEnvironmentVariableA("BT2_QUICK_SAVING",settings.quick_saving && online.empty()?"1":nullptr);
     SetEnvironmentVariableA("BT2_QUICK_START",settings.quick_start && online.empty()?"1":nullptr);
     SetEnvironmentVariableA("BT2_VARIABLE_REFRESH",settings.variable_refresh?"1":nullptr); // gs/gpu/gpu_window_presenter.cpp
     SetEnvironmentVariableA("BT2_LOW_INPUT_LAG",settings.low_input_lag?"1":nullptr); // host/early_picture.h
@@ -112,6 +136,12 @@ DWORD runGame(const fs::path& root,const fs::path& settings_path,const Settings&
     if(launcher)launcher->setVisible(false); // Also when the game ended before its window opened.
     DWORD code=1;GetExitCodeProcess(process.hProcess,&code);
     CloseHandle(process.hThread);CloseHandle(process.hProcess);CloseHandle(out);
+    if(!debug_folder.empty()) { // The run's messages and stop report beside the debug log, with how it ended.
+        std::error_code copied;
+        fs::copy_file(log,debug_folder/"run.log",fs::copy_options::overwrite_existing,copied);
+        fs::copy_file(root/"user"/"last-run.json",debug_folder/"last-run.json",fs::copy_options::overwrite_existing,copied);
+        std::ofstream(debug_folder/"exit.txt")<<"The game program ended with exit code "<<code<<" ("<<(code==0?"closed normally":code==DWORD(PlayerSession::launcher_exit_code)?"back to the launcher":"stopped")<<")\n";
+    }
     return code;
 }
 // The end of the runtime's messages, for the player when a run stops by itself.

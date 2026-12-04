@@ -34,10 +34,21 @@ public:
     // `bytes` of 16-bit little-endian mono PCM at `hertz` for voice `key`, heard with gains `left` and
     // `right` (0..255); `speech` puts it under the speech volume.
     void push(std::uint32_t key,unsigned left,unsigned right,bool speech,unsigned hertz,std::span<const std::uint8_t> bytes) {
-        if(left>unity_gain || right>unity_gain || !hertz || rate%hertz || bytes.size()%2)
+        if(left>unity_gain || right>unity_gain || !hertz || hertz>rate || bytes.size()%2)
             throw std::runtime_error("Audio voice format is not modelled: "+std::to_string(hertz)+" Hz, gains "+std::to_string(left)+"/"+std::to_string(right));
         auto& v=voices_[key];v.speech=speech;
         if(v.queue.empty() && !v.running) {v.queue.insert(v.queue.end(),block_samples,Frame{});v.running=true;}
+        if(rate%hertz) { // A rate that does not divide 48 kHz (32 kHz on the DX disc): linear interpolation at a fractional step.
+            for(std::size_t n=0;n<bytes.size();n+=2) {
+                std::int16_t sample;std::memcpy(&sample,bytes.data()+n,2);
+                for(;v.phase<rate;v.phase+=hertz) {
+                    const auto s=v.last+std::int32_t(std::int64_t(std::int32_t(sample)-v.last)*std::int64_t(v.phase)/std::int64_t(rate));
+                    v.queue.push_back({std::int16_t(gained(s,left)),std::int16_t(gained(s,right))});
+                }
+                v.phase-=rate;v.last=sample;
+            }
+            return;
+        }
         // Integer upsampling with linear interpolation from the voice's last sample.
         const unsigned factor=rate/hertz;
         for(std::size_t n=0;n<bytes.size();n+=2) {
@@ -66,7 +77,7 @@ public:
             v.queue.erase(v.queue.begin(),v.queue.begin()+std::ptrdiff_t(have));
             voice_samples+=have;
             // A voice that runs dry has stopped (or stalled): it starts again with a block of silence.
-            if(have<count) {v.running=false;v.last=0;underruns+=unsigned(count-have);}
+            if(have<count) {v.running=false;v.last=0;v.phase=0;underruns+=unsigned(count-have);}
         }
         for(auto& sample:mix)sample=std::clamp(sample,-0x7FFF,0x7FFF); // The player's own clamp.
         if(extra && extra_percent==100)extra(mix);
@@ -85,7 +96,7 @@ public:
 
 private:
     using Frame=std::array<std::int16_t,2>; // A sample with its gains applied: left, right.
-    struct Voice {bool running=false,speech=false;std::int16_t last=0;std::deque<Frame> queue;};
+    struct Voice {bool running=false,speech=false;std::int16_t last=0;unsigned phase=0;std::deque<Frame> queue;};
     std::map<std::uint32_t,Voice> voices_;
     unsigned ticks_=0;
 };

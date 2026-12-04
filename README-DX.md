@@ -4,33 +4,48 @@ Fork of [BT2 Recomp](https://github.com/oric212/BT2-Recomp) by **oric212**, who 
 
 ## What this fork changes
 
-The original only accepts the retail USA disc (SLUS-21441): it checks the size and a FNV-1a hash of `SLUS_214.41`. The DX mod keeps the same executable size but has a different hash, so the original rejects it.
-This fork changes that expected hash (`runtime/ee/guest_image.cpp`) to the one of the DX disc:
+**1. It accepts the DX disc.** The original only accepts the retail USA disc (SLUS-21441): it checks the size and a FNV-1a hash of `SLUS_214.41`. The DX mod keeps the same executable size but has a different hash, so the original rejects it. This fork accepts both (`runtime/ee/guest_image.cpp`):
 
 | | size | FNV-1a 64 |
 |---|---|---|
 | Retail USA | 2675936 | `0xC352CFE3D195477E` |
 | DX V1.04 | 2675936 | `0x1038486799C6F54A` |
 
+**2. A tabbed in-game settings menu** (Start + Select, or Escape), drawn over the running game: Video, Effects, Audio, UI, Controls, Misc, Tech. Most video settings apply at once, without restarting: internal resolution (1x, 2x, 4x the original picture) and edge smoothing, window size, display, full screen, V-sync, variable refresh rate, low input lag, 2D filtering, distance blur, outline, aspect ratio and **60 fps battles**. Settings the port cannot change yet are shown greyed out.
+
+**3. Quick saving (autosave).** When the game asks "Save game data?" (and the overwrite question), the port answers Yes by itself, keeps the last picture on screen so no dialog shows, and draws a small saving icon at the bottom right. Off by default; setting "Quick saving" in Misc.
+
+**4. 60 fps battles that adapt.** If the graphics card cannot draw every frame twice, or its video memory runs low, the internal resolution steps down by itself until it can, and comes back afterwards.
+
+**5. Beam struggles by buttons** accept any face button, with a "Struggle strength" setting.
+
+**6. A debug log** (Tech > Debug log, written to `user/debug/<date>`): per-second frame statistics, video memory, slow seconds, where the game spends its time, the settings changed and the autosave's steps. Attach a folder when reporting a problem.
+
+**7. HD textures with the DX disc.** The HD pack is made for the retail disc. With the DX disc the pack is used for everything except the fighters' bodies (`Characters/Body`), which the DX disc changes.
+
 ## Quick use (no compiling)
 
-1. Download `BT2-DX-Recomp-v0.2.zip` from the [Releases page](https://github.com/DannyGT97/BT2-DX-Recomp/releases/tag/v0.2-dx) and unzip it.
+1. Download `BT2-DX-Recomp-v0.2.zip` from the [Releases page](https://github.com/DannyGT97/BT2-DX-Recomp/releases/tag/v0.2-dx) and unzip it. (It has the original release's programs with only the disc hash changed; the features above need a build of this source, see below.)
 2. Put your own `Dragon Ball Z Budokai Tenkaichi 2 DX V1.04.iso` in its `data` folder.
 3. Start `bt2-launcher.exe` and choose Play.
 
-The ZIP is the official BT2 Recomp v0.2 release with only the expected disc hash changed. `tools/dx/patch-dx.ps1` applies the same patch to the original release if you prefer.
+`tools/dx/patch-dx.ps1` applies the same hash patch to the original release if you prefer.
+
+## Building this fork
+
+Follow the original's build guide (`docs/guides/BUILDING.md`), then run `python tools/dx/build.py`: it builds the three programs in Release and copies them next to the `data` folder. It refuses to copy while the game is running.
 
 ## The disc
 
 Required image: **Dragon Ball Z Budokai Tenkaichi 2 DX V1.04** (`Dragon Ball Z Budokai Tenkaichi 2 DX V1.04.iso`, 3363110912 bytes).
 It is **not included** and not distributed here. Find it yourself, and put it in the `data` folder. The `.iso` and `data/` are git-ignored.
 
+The community patcher [Bomber D'fiX](https://github.com/ViveTheModder/bomber-dfix) (v3.8) works on this disc: none of its changes touch `SLUS_214.41`, so the patched disc is still accepted. Keep a copy of the original before patching.
+
 ## HD textures (optional)
 
-Not included. The supported pack is [Sal9im's AI-upscaled pack](https://gbatemp.net/threads/dragon-ball-z-tenkaichi-budokai-2-slus-21441-ai-upscaled-texture-pack.658938/) (about 8.3 GB, made for the retail USA game, untested with DX). Unzip it into its own folder inside `data	extures`, so that it ends up as `data	extures\<pack name>eplacements\...`, then switch on "HD textures" in the launcher under Settings, Graphics.
+Not included. The supported pack is [Sal9im's AI-upscaled pack](https://gbatemp.net/threads/dragon-ball-z-tenkaichi-budokai-2-slus-21441-ai-upscaled-texture-pack.658938/) (about 8.3 GB, made for the retail USA game). Unzip it into its own folder inside `data/textures`, so that it ends up as `data/textures/<pack name>/replacements/...`, then switch on "HD textures" in the settings. The textures cost little speed; the main load is the internal resolution, so 2x is the usual choice (4x needs a very powerful card).
 
 ## Limitations
 
-The game code is recompiled from the retail executable. Any code changes the DX mod makes inside `SLUS_214.41` are not reflected (data-file changes load normally). Not fully tested; report problems with `user/last-run.log`.
-
-Build instructions are the same as the original project's README.
+The game code is recompiled from the retail executable. Any code changes the DX mod makes inside `SLUS_214.41` are not reflected (data-file changes load normally). Not fully tested; report problems with `user/last-run.log` and the debug log folder.

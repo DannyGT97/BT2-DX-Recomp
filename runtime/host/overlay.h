@@ -31,12 +31,10 @@ inline OverlayResult runOnlineOverlay(ViewerWindow& window,HostInput& input,cons
     return result;
 }
 
-inline OverlayResult runOverlay(Settings& settings,const std::string& settings_path,ViewerWindow& window,HostInput& input,
-                                const DisplayFrame& picture,const std::function<void()>& applied,unsigned close_after_ms,DisplayFrame* last_drawn) {
-    MenuHost host(window,input);host.close_after_ms=close_after_ms;
-    OverlayResult result=OverlayResult::Resume;
-    const std::function<void()> changed=[&] {settings.save(settings_path);applied();};
-    const auto confirmed=[&](const char* title,OverlayResult chosen) {
+// The in-game menu's first screen and what it leads to (the settings with tabs, the confirmations); `result` is set by the
+// entries that end the game, and `host.finished` by the ones that close the menu.
+inline void openOverlayMenu(MenuHost& host,Settings& settings,const std::function<void()>& changed,OverlayResult& result) {
+    const auto confirmed=[&host,&result](const char* title,OverlayResult chosen) {
         MenuScreen screen;screen.title=title;
         screen.entries.push_back(menuAction("No, go back",[&host]{host.menu.close();}));
         screen.entries.push_back(menuAction("Yes",[&host,&result,chosen]{result=chosen;host.finished=true;},"Progress that the game has not saved is lost."));
@@ -44,16 +42,55 @@ inline OverlayResult runOverlay(Settings& settings,const std::string& settings_p
     };
     MenuScreen main;main.title="Paused";
     main.entries.push_back(menuAction("Resume",[&]{host.finished=true;}));
-    // The settings as in the launcher (menu_screens::settingsHub), listed over the game.
-    main.entries.push_back(menuAction("Settings",[&]{host.menu.open(menu_screens::settingsHub(host,settings,changed,false));},"Graphics, controls, sound, fast loading."));
-    main.entries.push_back(menuAction("Return to the title screen",[&]{confirmed("Return to the title screen?",OverlayResult::Title);},"Starts the game again; the logos and films pass in fast forward."));
-    main.entries.push_back(menuAction("Quit to the launcher",[&]{confirmed("Quit to the launcher?",OverlayResult::Launcher);}));
-    main.entries.push_back(menuAction("Quit game",[&]{confirmed("Quit the game?",OverlayResult::Quit);}));
+    // The settings with tabs (menu_screens::settingsTabs), listed over the game.
+    main.entries.push_back(menuAction("Settings",[&]{host.menu.open(menu_screens::settingsTabs(host,settings,changed));},"Video, effects, audio, UI, controls and more (L1 / R1: change tab)."));
+    main.entries.push_back(menuAction("Return to the title screen",[=]{confirmed("Return to the title screen?",OverlayResult::Title);},"Starts the game again; the logos and films pass in fast forward."));
+    main.entries.push_back(menuAction("Quit to the launcher",[=]{confirmed("Quit to the launcher?",OverlayResult::Launcher);}));
+    main.entries.push_back(menuAction("Quit game",[=]{confirmed("Quit the game?",OverlayResult::Quit);}));
     host.menu.open(std::move(main));
-    host.menu.on_leave_root=[&]{host.finished=true;}; // Back resumes.
+    host.menu.on_leave_root=[&host]{host.finished=true;}; // Back resumes.
+}
+
+inline OverlayResult runOverlay(Settings& settings,const std::string& settings_path,ViewerWindow& window,HostInput& input,
+                                const DisplayFrame& picture,const std::function<void()>& applied,unsigned close_after_ms,DisplayFrame* last_drawn) {
+    MenuHost host(window,input);host.close_after_ms=close_after_ms;
+    OverlayResult result=OverlayResult::Resume;
+    const std::function<void()> changed=[&] {settings.save(settings_path);applied();};
+    openOverlayMenu(host,settings,changed,result);
     const bool open=host.run("BT2 Recomp - paused",&picture);
     if(last_drawn)*last_drawn=host.last_drawn;
     if(!open)return OverlayResult::Quit;
     return result;
 }
+
+// The same menu running beside the game (the game goes on and shows around the menu's panel, so what a setting changes can
+// be watched as it is changed): one `step` per field of the game; the pads are not the game's meanwhile.
+class OverlayMenu {
+public:
+    OverlayResult result=OverlayResult::Resume;
+    OverlayMenu(Settings& settings,const std::string& path,ViewerWindow& window,HostInput& input,std::function<void()> applied)
+        :host_(window,input),window_(window) {
+        changed_=[&settings,path,applied]{settings.save(path);applied();};
+        openOverlayMenu(host_,settings,changed_,result);
+        host_.beginBeside();
+    }
+    void close() {host_.finished=true;}
+    // True while the menu is open; draws the panel (at most every few steps) and gives it to the window.
+    bool step() {
+        if(!host_.stepBeside()) {window_.clearPanel();return false;}
+        // Drawn when a press changed something, and twice a second otherwise (the chosen line's light): drawing a panel this size takes
+        // tens of milliseconds, which the game's thread would lose each time (the debug log of 2026-12-04 showed a dip every fourth field).
+        const bool pressed=host_.presses()!=shown_presses_ || host_.menu.screen().highlighted!=shown_highlight_ || host_.menu.screen().tab!=shown_tab_ || host_.menu.depth()!=shown_depth_;
+        if(pressed || ++since_>=30) {
+            auto [width,height]=window_.clientSize();
+            const unsigned h=std::min<unsigned>(unsigned(height)*92/100,2000),w=std::min<unsigned>(unsigned(width)*50/100,unsigned(h)*9/10+200); // Large: the panel follows the window's size.
+            if(w>100 && h>100)window_.setPanel(host_.sidePicture(w,h));
+            shown_presses_=host_.presses();shown_highlight_=host_.menu.screen().highlighted;shown_tab_=host_.menu.screen().tab;shown_depth_=unsigned(host_.menu.depth());since_=0;
+        }
+        return true;
+    }
+private:
+    MenuHost host_;ViewerWindow& window_;std::function<void()> changed_;
+    unsigned shown_highlight_=~0u,shown_tab_=~0u,shown_depth_=0,since_=0,shown_presses_=~0u;
+};
 #endif

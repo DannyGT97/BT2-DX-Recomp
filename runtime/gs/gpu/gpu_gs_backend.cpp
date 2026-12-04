@@ -44,6 +44,7 @@ struct GpuGsBackend::State {
     std::atomic<bool> quad_resolution{false};
     Vulkan::ImageHandle picture; // The last scanout.
     std::array<Vulkan::ImageHandle,GpuGsBackend::held_slots> held; // holdPicture.
+    Vulkan::ImageHandle frozen_image;std::atomic<bool> frozen_on{false}; // freeze.
     int shown_slot=-1; // showHeld: the held picture the window shows (-1: the last scanout).
     const GpuGsBackend* shown_from=nullptr; // The renderer whose picture the window shows (null: this one).
     std::unique_ptr<GpuWindowPresenter> presenter; // Destroyed first: it waits for the device.
@@ -91,7 +92,7 @@ struct GpuGsBackend::State {
     // The work before each of the last frame changes (awaitFrameChange, markFrameChange): one fewer than the frame contexts.
     std::array<Vulkan::Fence,frame_contexts-1> frame_changes;unsigned next_frame_change=0;
     std::mutex frame_change_lock; // The game's thread and the presenter's thread.
-    ~State() {presenter.reset();picture.reset();for(auto& h:held)h.reset();}
+    ~State() {presenter.reset();picture.reset();frozen_image.reset();for(auto& h:held)h.reset();}
 };
 
 GpuGsBackend::GpuGsBackend()=default;
@@ -193,6 +194,11 @@ void GpuGsBackend::initShared(GpuGsBackend& primary,unsigned super_sampling) {
 void GpuGsBackend::showPictureOf(const GpuGsBackend* source) {state_->shown_from=source==this?nullptr:source;state_->shown_slot=-1;}
 void GpuGsBackend::setQuadResolution(bool on) {state_->quad_resolution=on;}
 void GpuGsBackend::holdPicture(unsigned slot) {state_->held.at(slot)=state_->picture;}
+void GpuGsBackend::freeze(unsigned slot) {
+    if(!state_->held.at(slot))return;
+    state_->frozen_image=state_->held[slot];state_->frozen_on=true;
+}
+void GpuGsBackend::unfreeze() {state_->frozen_on=false;state_->frozen_image.reset();}
 void GpuGsBackend::showHeld(const GpuGsBackend* source,int slot) {state_->shown_from=source==this?nullptr:source;state_->shown_slot=slot;}
 
 void GpuGsBackend::transfer(std::span<const std::uint8_t> data) {
@@ -471,6 +477,7 @@ DisplayFrame GpuGsBackend::readback() {
 WindowPresenter& GpuGsBackend::windowPresenter(std::function<void(const std::function<void()>&)> around_frame) {
     if(!state_->presenter)
         state_->presenter=std::make_unique<GpuWindowPresenter>(state_->context,state_->device,[this]{
+            if(state_->frozen_on && state_->frozen_image)return state_->frozen_image;
             const auto& from=state_->shown_from?*state_->shown_from->state_:*state_;
             return state_->shown_slot>=0?from.held[unsigned(state_->shown_slot)]:from.picture;
         },std::move(around_frame),[this]{markFrameChange();});
@@ -480,7 +487,7 @@ WindowPresenter& GpuGsBackend::windowPresenter(std::function<void(const std::fun
 void GpuGsBackend::closeWindowPresenter() {state_->presenter.reset();}
 
 bool GpuGsBackend::presentPictureOf(const GpuGsBackend& source,std::chrono::steady_clock::duration after) {
-    return state_->presenter && source.state_->picture && state_->presenter->showPicture(source.state_->picture,after);
+    return !state_->frozen_on && state_->presenter && source.state_->picture && state_->presenter->showPicture(source.state_->picture,after);
 }
 
 void GpuGsBackend::enableHdTextures(const std::filesystem::path& folder,std::uint64_t budget_bytes,GsTextureNames& names,bool playstation_buttons,
@@ -594,6 +601,13 @@ std::string GpuGsBackend::timestampSummary() const {
     return head+parts;
 }
 
+void GpuGsBackend::setSuperSampling(unsigned samples) {
+    if(samples!=1 && samples!=2 && samples!=4 && samples!=8 && samples!=16)return;
+    state_->gs.flush(); // The work at the old rate is submitted first.
+    state_->gs.set_super_sampling_rate(ParallelGS::SuperSampling(samples),true,superSampledTextures(samples));
+    state_->high_resolution=samples>=4;
+}
+void GpuGsBackend::refreshNativePasses() {if(state_ && state_->native)state_->native->refresh();}
 std::string GpuGsBackend::nativePassSummary() const {return state_ && state_->native?state_->native->summary():std::string();}
 
 HdTexturePack* GpuGsBackend::hdTexturePack() {return state_?state_->pack.get():nullptr;}

@@ -7,6 +7,7 @@
 // the folder can be named. An open file is held in memory; closing or flushing a changed one writes
 // a temporary file and renames it over the old one, so a file on the host is never half written.
 #pragma once
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -22,6 +23,8 @@
 #include <string>
 #include <vector>
 
+// Files the card layer has written to the host since the program started (the autosave waits for one).
+inline std::atomic<unsigned> card_stores_made{0};
 class CardFolder {
 public:
     static constexpr int full=-3,no_entry=-4,denied=-5,not_empty=-6,too_many_open=-7,max_open=3;
@@ -228,6 +231,7 @@ private:
         std::filesystem::rename(fresh,f.path,error);
         if(error)return false;
         f.changed=false;
+        ++card_stores_made;
         const auto stamp=now();
         Entry e=entry(f.path);
         setLine(f.path.parent_path()/"entries.txt",e.name,e.mode,&e.created,&stamp);

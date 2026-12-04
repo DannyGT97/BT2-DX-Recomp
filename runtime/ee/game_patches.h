@@ -18,5 +18,8 @@ const GamePatch& gamePatch(std::string_view name);
 // Writes the patch's words into main RAM after checking each one still holds its original word,
 // so a patch never lands on another build of the game. Words already patched are left as they are.
 void applyGamePatch(std::span<std::uint8_t> memory,const GamePatch& patch);
+// Writes the patch's original words back (a patch switched off while the game runs); a word that is neither the original nor
+// the patched one is left as it is.
+void revertGamePatch(std::span<std::uint8_t> memory,const GamePatch& patch);
 // A comma-separated list of names (BT2_GAME_PATCHES), each applied once; an empty list applies none.
 std::vector<const GamePatch*> parseGamePatches(std::string_view list);

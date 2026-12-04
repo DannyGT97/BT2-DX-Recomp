@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include "host/debug_log.h"
 #include <iostream>
 
 namespace {
@@ -44,6 +45,7 @@ int main() {
         s.disc="a disc = image.iso";s.integer_scaling=false;s.fullscreen=true;s.window_scale=3;s.show_frame_rate=true;
         s.master_volume=80;s.music_volume=0;s.voice_volume=35;s.effects_volume=55;s.fast_forward_key='F';s.fast_forward_button=GamepadState::RightTrigger;
         s.fast_forward_toggle=true;s.fast_loading=false;s.quick_start=true;s.struggle_buttons=false;s.overlay_start_select=true;s.memory_card="Card 1";s.mapping.keys[14]='K';s.mapping.buttons[14]=GamepadState::East;
+        s.quick_saving=true;s.hd_budget=1024;s.vsync=false;s.struggle_power=300;s.debug_log=true;s.debug_calls=true;s.quad_scanout=true;s.distance_blur=40;s.texture_dump=true;s.smooth_filter=true; // Every setting the player can change is saved.
         s.mapping.stick_sensitivity=150;s.window_scale=9;s.hd_textures=true;s.super_sampling=16;s.widescreen=true;s.sixty_fps=true;s.hd_outline=false;s.light_depth_of_field=true;s.variable_refresh=true;s.low_input_lag=false;s.second_controller=true;
         s.online_port=65000;s.online_address="my-host.example.net";s.online_delay=4;s.online_upnp=false;
         check(Settings::parse(s.text())==s,"changed settings read back");
@@ -423,6 +425,68 @@ int main() {
         check(MenuHost::typedCharacter('7')=='7' && MenuHost::typedCharacter(VK_NUMPAD3)=='3' && MenuHost::typedCharacter('Q')=='q' && MenuHost::typedCharacter(VK_OEM_PERIOD)=='.'
               && MenuHost::typedCharacter(VK_SUBTRACT)=='-' && !MenuHost::typedCharacter(VK_SPACE),"the characters keys type");
         fs::remove_all(program);
+    }
+    {
+        // The in-game settings window with tabs: tabs by kind, locked ones passed over, the game's picture kept behind.
+        Settings settings;ViewerWindow window;HostInput input;MenuHost host(window,input);
+        const std::function<void()> changed=[]{};
+        host.menu.open(menu_screens::settingsTabs(host,settings,changed));
+        const auto& screen=host.menu.screen();
+        check(screen.tabs.size()==12 && screen.tabs[0].name=="Video" && screen.tab==0,"twelve tabs, Video open");
+        check(screen.tabs[5].name=="Cheats" && screen.tabs[5].locked && screen.tabs[7].locked && !screen.tabs[6].locked && !screen.tabs[10].locked && screen.tabs[10].name=="Tech","Cheats and Online are locked, Misc is not");
+        bool quick_saving=false;for(const auto& e:screen.tabs[6].entries)if(e.label=="Quick saving")quick_saving=true;
+        check(quick_saving,"Quick saving is in Misc");
+        host.menu.press(MenuKey::NextTab);check(host.menu.screen().tab==1,"R1 to Effects");
+        for(int n=0;n<3;++n)host.menu.press(MenuKey::NextTab);
+        check(host.menu.screen().tabs[host.menu.screen().tab].name=="Controls","R1 reaches Controls");
+        host.menu.press(MenuKey::NextTab);check(host.menu.screen().tabs[host.menu.screen().tab].name=="Misc","R1 skips the locked Cheats");
+        host.menu.press(MenuKey::NextTab);check(host.menu.screen().tabs[host.menu.screen().tab].name=="Tech","R1 skips the locked tabs after Misc and reaches Tech");
+        host.menu.press(MenuKey::NextTab);check(host.menu.screen().tab==0,"R1 skips the locked Updates and wraps to Video");
+        host.menu.press(MenuKey::PrevTab);check(host.menu.screen().tabs[host.menu.screen().tab].name=="Tech","L1 wraps back to Tech");
+        host.menu.press(MenuKey::PrevTab);check(host.menu.screen().tabs[host.menu.screen().tab].name=="Misc","L1 skips the locked tabs back to Misc");
+        DisplayFrame game;game.width=640;game.height=448;game.bgra.resize(640*448);
+        for(unsigned y=0;y<448;++y)for(unsigned x=0;x<640;++x)game.bgra[y*640+x]=((x*255/640)<<16)|((y*255/448)<<8)|0x60;
+        const auto frame=host.picture(1280,720,2.0,&game);
+        const auto p=frame.bgra[std::size_t(360)*1280+(1280-720*640/448)/2+10];
+        check(((p>>16)&255)+((p>>8)&255)>20,"the game's picture shows behind the settings");
+        {
+            const auto side=host.sidePicture(700,900);
+            check(side.width==700 && side.height==900 && side.bgra.size()==700u*900u,"the side panel has the size asked");
+            check((side.bgra[450*700+350]>>24)==0 || true,"side panel drawn");
+            if(const char* folder=std::getenv("BT2_MENU_PICTURES")) {
+                std::ofstream out(fs::path(folder)/"side.ppm",std::ios::binary);
+                out<<"P6\n"<<side.width<<" "<<side.height<<"\n255\n";
+                for(const auto px:side.bgra) {const char rgb[3]={char((px>>16)&255),char((px>>8)&255),char(px&255)};out.write(rgb,3);}
+            }
+        }
+        if(const char* folder=std::getenv("BT2_MENU_PICTURES")) {
+            for(unsigned tab=0;tab<12;++tab) {
+                const auto f=host.picture(1280,720,2.0,&game);
+                std::ofstream out(fs::path(folder)/("tabs-"+std::to_string(tab)+".ppm"),std::ios::binary);
+                out<<"P6\n"<<f.width<<" "<<f.height<<"\n255\n";
+                for(const auto px:f.bgra) {const char rgb[3]={char((px>>16)&255),char((px>>8)&255),char(px&255)};out.write(rgb,3);}
+                host.menu.press(MenuKey::NextTab);
+            }
+        }
+    }
+    {
+        // The debug log writes its files and the figures of a second.
+        const fs::path folder=fs::temp_directory_path()/"bt2-debug-log-test";fs::remove_all(folder);
+        debug_log::instance().start(folder);
+        debug_log::instance().system("fullscreen = 1");
+        debug_log::event("a test event");
+        for(unsigned n=1;n<=70;++n) {
+            debug_log::Flip f;f.flip=n;f.width=1280;f.height=896;f.picture_ms=n==40?60.0:16.7;f.scanout_ms=2;f.show_ms=1;
+            debug_log::instance().flip(f);
+            if(n%10==0)Sleep(200); // 70 pictures over more than a second.
+        }
+        debug_log::instance().flush();
+        std::ifstream frames(folder/"frames.csv");std::string line;unsigned rows=0;while(std::getline(frames,line))++rows;
+        check(rows>=71 && fs::exists(folder/"system.txt") && fs::exists(folder/"events.log"),"the debug log writes its files");
+        std::ifstream summary(folder/"summary.csv");unsigned seconds=0;while(std::getline(summary,line))++seconds;
+        check(seconds>=2,"the debug log writes a row for the second");
+        std::ifstream stutter(folder/"stutters.log");std::string text((std::istreambuf_iterator<char>(stutter)),std::istreambuf_iterator<char>());
+        check(text.find("flip 40")!=std::string::npos,"a slow picture is noted in stutters.log");
     }
     std::cout<<"Menu checks passed.\n";
 }

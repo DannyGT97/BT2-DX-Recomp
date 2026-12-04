@@ -21,7 +21,7 @@ struct Settings {
     bool low_input_lag=true;        // Each picture shown as soon as the game has drawn it, a frame before its flip (host/early_picture.h), from the next start.
     unsigned master_volume=100,music_volume=100,voice_volume=100,effects_volume=100; // Percent.
     bool hd_textures=false;         // The texture pack in data/textures (host/game_folders.h), from the next start.
-    unsigned super_sampling=1;      // Samples per pixel (1, 2, 4, 8, 16); 4 and more draw at twice the resolution. From the next start.
+    unsigned super_sampling=4;      // Samples per pixel (1, 2, 4, 8, 16); 4 and more draw at twice the resolution. From the next start.
     bool widescreen=false;          // The game's 16:9 patch (ee/game_patches.h), from the next start.
     bool hd_outline=true;           // Super-sampled: the ink outline per sample (the native pass ink-edges, gs/gpu/native/), from the next start.
     bool light_depth_of_field=false; // The fights' distance blur at a quarter (the native pass dof-weight, gs/gpu/native/), from the next start.
@@ -34,11 +34,24 @@ struct Settings {
     unsigned fast_forward_button=GamepadState::Count;
     bool fast_forward_toggle=false;
     bool fast_loading=true; // Silent loading waits run as fast as the machine allows (host/loading_skip.h), from the next start.
+    unsigned distance_blur=100; // The fights' depth of field in percent of the game's own (0 to 100); 100: the game's. Live (host/live_flags.h).
+    bool texture_dump=false; // Diagnostic: each texture the HD pack has no replacement for is written to textures-missing (BT2_TEXTURE_DUMP).
+    bool smooth_filter=false; // The picture stretched to the window always filtered (off: filtered only when the stretch is not a whole multiple). Live.
+    unsigned display=0;                      // The screen the game uses (0: the one the desktop chooses; 1 and up: in the system's order).
+    unsigned window_width=0,window_height=0; // A window size chosen from the list of resolutions (0: the size follows window_scale).
+    bool quad_scanout=false; // With 16 samples: the picture drawn at four times the game's size (2560 x 1792) once the window is tall enough; off: twice (1280 x 896).
+    bool debug_calls=false; // With the debug log: lists each function the game calls for the first time (slows the game down).
+    bool debug_log=false; // Writes user/debug/<date and time>/ for finding what makes the game slow (host/debug_log.h).
+    unsigned struggle_power=200; // What a press of Square is worth in a beam struggle, in percent (50 to 500); live (host/live_flags.h).
+    bool vsync=true; // Pictures shown at the display's refresh (on); off: each picture at once, with tearing allowed (like variable refresh rate). Live.
+    unsigned hd_budget=1536; // MB of video memory the HD texture cache may use (256 to 4096); from the next start.
+    bool quick_saving=false; // Autosave: the game's "Save game data?" question is answered Yes by the port, with a small icon (probe/autosave.h).
     bool quick_start=false; // The game starts at its main menu with the save loaded, logos, films and title passed unseen (probe/quick_start.h).
     bool struggle_buttons=true; // Beam struggles pushed by Square or Cross as well as the sticks (ee/struggle_buttons.h), from the next start.
     // What opens the in-game menu on a gamepad besides the DualSense's PS button and Escape:
     // the two stick buttons together, or Start with Select.
-    bool overlay_start_select=false;
+    bool overlay_start_select=true; // The gamepad opens the in-game menu with Start + Select held together (off: both stick buttons).
+
     // Port 2 connected: a second gamepad, or the keyboard when there is one gamepad, plays as player 2
     // (host/input_mapping.h, assignPlayers). From the next start (the game finds its controllers as it boots).
     bool second_controller=false;
@@ -63,6 +76,7 @@ struct Settings {
            <<"\nfast_forward_button = "<<buttonName(fast_forward_button)<<"\nfast_forward_toggle = "<<fast_forward_toggle<<"\nfast_loading = "<<fast_loading<<"\nquick_start = "<<quick_start<<"\nstruggle_buttons = "<<struggle_buttons
            <<"\noverlay_start_select = "<<overlay_start_select<<"\nsecond_controller = "<<second_controller<<"\nmemory_card = "<<memory_card
            <<"\nonline_port = "<<online_port<<"\nonline_address = "<<online_address<<"\nonline_delay = "<<online_delay<<"\nonline_upnp = "<<online_upnp<<"\n";
+        out<<"quick_saving = "<<quick_saving<<"\ndistance_blur = "<<distance_blur<<"\ntexture_dump = "<<texture_dump<<"\nsmooth_filter = "<<smooth_filter<<"\ndisplay = "<<display<<"\nhd_budget = "<<hd_budget<<"\nvsync = "<<vsync<<"\nstruggle_power = "<<struggle_power<<"\ndebug_calls = "<<debug_calls<<"\ndebug_log = "<<debug_log<<"\nquad_scanout = "<<quad_scanout<<"\nwindow_width = "<<window_width<<"\nwindow_height = "<<window_height<<"\n";
         for(unsigned n=0;n<16;++n)out<<"key_"<<PadScript::names[n]<<" = "<<unsigned(mapping.keys[n])<<"\n";
         for(unsigned n=0;n<16;++n)out<<"button_"<<PadScript::names[n]<<" = "<<buttonName(mapping.buttons[n])<<"\n";
         return out.str();
@@ -117,6 +131,19 @@ struct Settings {
             else if(key=="fast_forward_toggle")s.fast_forward_toggle=number(0,1);
             else if(key=="fast_loading")s.fast_loading=number(0,1);
             else if(key=="quick_start")s.quick_start=number(0,1);
+            else if(key=="quick_saving")s.quick_saving=number(0,1);
+            else if(key=="smooth_filter")s.smooth_filter=number(0,1);
+            else if(key=="quad_scanout")s.quad_scanout=number(0,1);
+            else if(key=="debug_log")s.debug_log=number(0,1);
+            else if(key=="struggle_power")s.struggle_power=number(50,500);
+            else if(key=="vsync")s.vsync=number(0,1);
+            else if(key=="hd_budget")s.hd_budget=number(256,4096);
+            else if(key=="debug_calls")s.debug_calls=number(0,1);
+            else if(key=="window_width")s.window_width=number(0,16384);
+            else if(key=="display")s.display=number(0,16);
+            else if(key=="window_height")s.window_height=number(0,16384);
+            else if(key=="texture_dump")s.texture_dump=number(0,1);
+            else if(key=="distance_blur")s.distance_blur=number(0,100);
             else if(key=="struggle_buttons")s.struggle_buttons=number(0,1);
             else if(key=="overlay_start_select")s.overlay_start_select=number(0,1);
             else if(key=="second_controller")s.second_controller=number(0,1);

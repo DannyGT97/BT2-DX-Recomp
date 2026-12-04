@@ -20,10 +20,18 @@ bool isDds(const std::filesystem::path& p) {
     return e==".dds";
 }
 // The pack's names below `root`, in path order, so the first of a duplicated name is always the same one.
-std::vector<std::filesystem::path> ddsFiles(const std::filesystem::path& root) {
+// `left_out`: folders of the pack (paths below `root`, "/" between folders, any case) whose files are not used.
+std::vector<std::filesystem::path> ddsFiles(const std::filesystem::path& root,const std::vector<std::string>& left_out={}) {
     std::vector<std::filesystem::path> files;
     if(!std::filesystem::is_directory(root))return files;
-    for(const auto& e:std::filesystem::recursive_directory_iterator(root))if(e.is_regular_file() && isDds(e.path()))files.push_back(e.path());
+    const auto outside=[&](const std::filesystem::path& file) {
+        if(left_out.empty())return false;
+        std::string below=file.lexically_relative(root).generic_string();
+        for(auto& c:below)c=char(std::tolower(static_cast<unsigned char>(c)));
+        for(const auto& folder:left_out)if(below.compare(0,folder.size(),folder)==0 && (below.size()==folder.size() || below[folder.size()]=='/'))return true;
+        return false;
+    };
+    for(const auto& e:std::filesystem::recursive_directory_iterator(root))if(e.is_regular_file() && isDds(e.path()) && !outside(e.path()))files.push_back(e.path());
     std::sort(files.begin(),files.end());
     return files;
 }
@@ -88,7 +96,20 @@ HdTexturePack::HdTexturePack(Vulkan::Device& device,const std::filesystem::path&
     :device_(device),budget_(budget_bytes) {
     const auto replacements=std::filesystem::is_directory(folder/"replacements")?folder/"replacements":folder;
     if(!std::filesystem::is_directory(replacements))throw std::runtime_error("HD textures: no pack folder at "+folder.string());
-    for(const auto& file:ddsFiles(replacements))
+    // BT2_HD_LEAVE_OUT=<folder>[;<folder>...]: folders of the pack that are not used (below its "replacements" folder): with the modified
+    // (DX) disc, the fighters' bodies (Characters/Body), which that disc changes.
+    std::vector<std::string> left_out;
+    if(const char* list=std::getenv("BT2_HD_LEAVE_OUT")) {
+        std::string rest=list;
+        for(std::size_t at=0;at<rest.size();) {
+            const auto end=std::min(rest.find(';',at),rest.size());
+            std::string folder=rest.substr(at,end-at);
+            for(auto& c:folder){c=char(std::tolower(static_cast<unsigned char>(c)));if(c==char(92))c='/';}
+            if(!folder.empty())left_out.push_back(folder);
+            at=end+1;
+        }
+    }
+    for(const auto& file:ddsFiles(replacements,left_out))
         if(const auto k=key(file.stem().string()))if(!index_.emplace(*k,file).second)++duplicates;
     if(playstation_buttons)for(const auto& file:ddsFiles(folder/"Original Buttons"))if(const auto k=key(file.stem().string()))index_[*k]=file;
     std::vector<Key> overridden;

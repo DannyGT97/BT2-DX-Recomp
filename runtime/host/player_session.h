@@ -3,6 +3,11 @@
 // (runtime/game/game_main.cpp) starts the runtime with BT2_PLAYER_SETTINGS set to the settings file;
 // automated runs never set it.
 #pragma once
+#include <thread>
+#include <sstream>
+#include "host/live_flags.h"
+#include "host/debug_log.h"
+#include <memory>
 #ifdef _WIN32
 #include "host/frame_pacer.h"
 #include "host/overlay.h"
@@ -25,6 +30,15 @@ public:
     // codes, and the battle starts meanwhile); the keyboard only while it has the focus.
     bool online=false;
     std::function<void()> online_keep_alive;
+
+    // Ends the program with `code`: the normal exit, with a watchdog that ends it anyway when the exit hangs (the GPU threads
+    // and the window are still working when the destructors run: "Return to the title screen" once froze the program there).
+    [[noreturn]] static void leave(int code) {
+        debug_log::event("The program ends with exit code "+std::to_string(code));
+        debug_log::instance().flush();
+        std::thread([code]{Sleep(4000);debug_log::event("The exit hung for 4 seconds; ended by force");debug_log::instance().flush();TerminateProcess(GetCurrentProcess(),UINT(code));}).detach();
+        std::exit(code);
+    }
 
     PlayerSession(std::string path,ViewerWindow& window,HostInput& input,AudioMixer& mixer,FramePacer* pacer)
         :path_(std::move(path)),window_(window),input_(input),mixer_(mixer),pacer_(pacer) {
@@ -56,6 +70,17 @@ public:
             if(!pause_test_picture_.empty() && drawn.width)writePpm(pause_test_picture_,drawn);
             std::fprintf(stderr,"Pause test: menu shown at field %u over a picture of %u x %u\n",fields_,picture_.width,picture_.height);
         }
+        if(live_) { // The in-game menu beside the game: the game goes on, its pads are the menu's meanwhile.
+            // The combination that opened it (Start + Select held, or the PS button) closes it again.
+            if(trigger_.update(assignPlayers(input_.gamepads()).one,false,settings.overlay_start_select))live_->close();
+            if(!live_->step()) {
+                const auto result=live_->result;live_.reset();
+                debug_log::event("The in-game menu closed");
+                if(result!=OverlayResult::Resume)leave(result==OverlayResult::Launcher?launcher_exit_code:result==OverlayResult::Title?title_exit_code:0);
+                trigger_.swallow();swallow_=true;
+            }
+            return {};
+        }
         const bool focused=window_.focused();
         if(!focused && !online) {fast_switch_.stop();setFast(false);return {};}
         const auto players=assignPlayers(input_.gamepads());
@@ -64,10 +89,8 @@ public:
         if(trigger_.update(pad,focused && HostInput::keyDown(VK_ESCAPE),settings.overlay_start_select)) {
             if(online) {openOnlineMenu();return {};}
             setFast(false);
-            takePicture();
-            const auto result=runOverlay(settings,path_,window_,input_,picture_,[this]{apply();});
-            if(result!=OverlayResult::Resume)std::exit(result==OverlayResult::Launcher?launcher_exit_code:result==OverlayResult::Title?title_exit_code:0);
-            trigger_.swallow();swallow_=true;
+            live_=std::make_unique<OverlayMenu>(settings,path_,window_,input_,[this]{apply();});
+            debug_log::event("The in-game menu opened");
             return {};
         }
         const bool fast_button=settings.fast_forward_button<GamepadState::Count && pad.connected && pad.held(GamepadState::Button(settings.fast_forward_button));
@@ -82,12 +105,13 @@ public:
         mapped.pressed=latch_.field(mapped.pressed,std::uint16_t(seen_mapped.pressed|mapped.pressed));
         // What was held when the menu closed (the button that confirmed Resume) reaches the game only after its release.
         if(swallow_) {if(mapped.pressed)mapped.pressed=0;else swallow_=false;}
+        if(debug_log::enabled())countInput(pad,seen.pads.empty()?0u:seen.pads.front(),mapped.pressed);
         return mapped;
     }
     // An online battle's menu (Resume, End online battle); ending it returns to the launcher, the other player told.
     void openOnlineMenu() {
         takePicture();
-        if(runOnlineOverlay(window_,input_,picture_,online_keep_alive)!=OverlayResult::Resume)std::exit(launcher_exit_code);
+        if(runOnlineOverlay(window_,input_,picture_,online_keep_alive)!=OverlayResult::Resume)leave(launcher_exit_code);
         trigger_.swallow();swallow_=true;
     }
     // While an online game waits for the other player (no field is played, so padInput is not asked): the menu's
@@ -107,13 +131,19 @@ public:
     }
     // Each picture shown: counted for the frame rate display; a picture given here is kept for the
     // in-game menu's background (when there is no picture_source).
+    unsigned long long last_presented_=0;
     void shown(const DisplayFrame* frame=nullptr) {
         if(frame && !picture_source)picture_=*frame;
         ++pictures_;
         const auto now=std::chrono::steady_clock::now();
         const double seconds=std::chrono::duration<double>(now-window_start_).count();
         if(seconds>=0.5) {
-            char text[48];std::snprintf(text,sizeof text,"%.1f fps%s",pictures_/seconds,fast_?"  >>":"");
+            // The pictures that really went out to the display, when the presenter counts them (a picture handed over and then
+            // replaced by a newer one is not shown); else those handed over.
+            const auto presented=window_.presentedCount();
+            const double rate=presented>=last_presented_ && last_presented_>0?double(presented-last_presented_)/seconds:pictures_/seconds;
+            last_presented_=presented;
+            char text[48];std::snprintf(text,sizeof text,"%.1f fps%s",rate,fast_?"  >>":"");
             frame_rate_=settings.show_frame_rate || fast_?text:"";
             window_.setStatus(statusLine());
             pictures_=0;window_start_=now;
@@ -136,12 +166,60 @@ private:
     unsigned pause_test_field_=0,pause_test_ms_=0,fields_=0;std::string pause_test_picture_;
     std::string frame_rate_,online_status_;
     std::string statusLine() const {return frame_rate_.empty() || online_status_.empty()?frame_rate_+online_status_:frame_rate_+"   "+online_status_;}
+    std::unique_ptr<OverlayMenu> live_; // The in-game menu while it is open.
+    std::string settings_text_; // The settings as of the last apply(), for the debug log.
     DisplayFrame picture_;unsigned pictures_=0;std::chrono::steady_clock::time_point window_start_=std::chrono::steady_clock::now();
 
+    // The debug log's input.csv: once a second, how many times each face button went down as the controller reports it between two
+    // fields (the host's view), as the pad's state at the start of a field shows it, and as the game was given it. A mashing
+    // that the game does not count shows as a gap between these columns.
+    void countInput(const GamepadState& pad,std::uint32_t between,std::uint16_t given) {
+        static constexpr GamepadState::Button face[4]={GamepadState::South,GamepadState::East,GamepadState::West,GamepadState::North}; // Cross, Circle, Square, Triangle.
+        static constexpr unsigned ps2_bit[4]={14,13,15,12};
+        for(unsigned n=0;n<4;++n) {
+            const bool down=pad.connected && pad.held(face[n]);
+            if(down && !input_down_[n])++field_edges_[n];
+            input_down_[n]=down;
+            if(between>>unsigned(face[n])&1)++between_edges_[n];
+            const bool delivered=given>>ps2_bit[n]&1;
+            if(delivered && !given_down_[n])++given_edges_[n];
+            given_down_[n]=delivered;
+        }
+        if(++input_fields_<60)return;
+        char row[200];
+        std::snprintf(row,sizeof row,"%.0f,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",double(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()),
+                      between_edges_[0],between_edges_[2],field_edges_[0],field_edges_[2],given_edges_[0],given_edges_[2],between_edges_[1],between_edges_[3],given_edges_[1],given_edges_[3],pad.connected?1u:0u,
+                      unsigned(settings.struggle_buttons));
+        debug_log::instance().input(row);
+        input_fields_=0;for(unsigned n=0;n<4;++n)field_edges_[n]=between_edges_[n]=given_edges_[n]=0;
+    }
+    unsigned input_fields_=0,field_edges_[4]{},between_edges_[4]{},given_edges_[4]{};bool input_down_[4]{},given_down_[4]{};
     void takePicture() {if(picture_source)picture_=picture_source();}
     void apply() {
+        if(debug_log::enabled()) { // What the player changed, line by line, for the debug log.
+            const std::string now_text=settings.text();
+            std::istringstream before(settings_text_),after(now_text);std::string a,b;
+            std::vector<std::string> old_lines,new_lines;
+            while(std::getline(before,a))old_lines.push_back(a);
+            while(std::getline(after,b))new_lines.push_back(b);
+            for(std::size_t n=0;n<new_lines.size();++n)
+                if(settings_text_.empty()?false:(n>=old_lines.size() || old_lines[n]!=new_lines[n]))
+                    debug_log::event("Setting changed: "+(n<old_lines.size()?old_lines[n]:std::string("(new)"))+"  ->  "+new_lines[n]);
+            settings_text_=now_text;
+        }
+        // What the renderer and the presenter read while the game runs (host/live_flags.h), and the places that cannot.
+        live_flags::distance_blur=settings.light_depth_of_field && settings.distance_blur==100?25:int(settings.distance_blur);
+        live_flags::outline=settings.hd_outline?1:0;
+        live_flags::variable_refresh=(settings.variable_refresh || !settings.vsync)?1:0; // V-sync off presents at once, as variable refresh does.
+        live_flags::low_input_lag=settings.low_input_lag?1:0;
+        live_flags::super_sampling=settings.super_sampling;
+        live_flags::sixty_fps=settings.sixty_fps?1:0;
+        live_flags::struggle_power=int(settings.struggle_power);
+        live_flags::smooth_filter=settings.smooth_filter?1:0;
+        if(live_flags::changed)live_flags::changed();
         window_.setScaling(settings.integer_scaling?ViewerWindow::Scaling::Integer:ViewerWindow::Scaling::Stretch);
-        window_.setLayout(settings.window_scale,settings.fullscreen);
+        window_.setDisplay(settings.display);
+        window_.setLayout(settings.window_scale,settings.fullscreen,settings.window_width,settings.window_height);
         mixer_.master_percent=settings.master_volume;mixer_.music_percent=settings.music_volume;mixer_.speech_percent=settings.voice_volume;mixer_.extra_percent=settings.effects_volume;
         if(!settings.show_frame_rate && !fast_){frame_rate_.clear();window_.setStatus(statusLine());}
     }
