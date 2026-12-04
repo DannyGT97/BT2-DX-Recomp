@@ -83,3 +83,8 @@ __pycache__/
 # DX fork: the modified disc is never distributed; users supply their own.
 Dragon Ball Z Budokai Tenkaichi 2 DX*.iso
 /data/
+
+# Local runtime (not committed)
+/*.exe
+/*.dll
+/saves/
