@@ -7,9 +7,10 @@
 
 namespace {
 constexpr std::uint32_t ram_size=32*1024*1024;
-// SLUS_214.41 of Dragon Ball Z: Budokai Tenkaichi 2 (USA): its size and 64-bit FNV-1a hash.
+// SLUS_214.41 of the modified disc "Dragon Ball Z Budokai Tenkaichi 2 DX V1.04": its size and 64-bit FNV-1a hash.
+// (Retail USA SLUS-21441 has the same size and hash 0xC352CFE3D195477E; see README-DX.md.)
 constexpr std::uint32_t executable_size=2675936;
-constexpr std::uint64_t executable_hash=0xC352CFE3D195477Eull;
+constexpr std::uint64_t executable_hash=0x1038486799C6F54Aull;
 constexpr const char* wrong_disc="This disc image is not Dragon Ball Z: Budokai Tenkaichi 2 (USA, SLUS-21441)";
 
 std::uint32_t le32(std::span<const std::uint8_t> b,std::size_t at) {

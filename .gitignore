@@ -79,3 +79,7 @@ Thumbs.db
 __pycache__/
 *.pyc
 /user/
+
+# DX fork: the modified disc is never distributed; users supply their own.
+Dragon Ball Z Budokai Tenkaichi 2 DX*.iso
+/data/
