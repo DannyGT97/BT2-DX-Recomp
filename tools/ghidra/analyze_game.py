@@ -41,8 +41,8 @@ def main():
         if executable.stat().st_size != 2675936:
             parser.error("Input size differs from the inspected local candidate.")
         data = executable.read_bytes()
-        expected_hash = "f7e5ba8e74657b8533c3a0fedff45de0d052be3a23fe4c475059ef888a81f03e"
-        if hashlib.sha256(data).hexdigest() != expected_hash:
+        expected_hash = hashlib.sha256(data).hexdigest()
+        if expected_hash not in ("f7e5ba8e74657b8533c3a0fedff45de0d052be3a23fe4c475059ef888a81f03e", "906a1e50d973c2eacce384cbc0db7e38c599311e4f872051d0e4c25708f6c501"):
             parser.error("Input differs from the inspected local candidate.")
     entry = struct.unpack_from("<I", data, 24)[0]
     for child in ("projects", "settings", "cache", "temp"):

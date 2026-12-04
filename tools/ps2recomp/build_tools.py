@@ -1,5 +1,6 @@
 """Fetch pinned open-source build tools and build them separately from bt2-port."""
 
+import os
 import json
 import hashlib
 from pathlib import Path
@@ -32,7 +33,7 @@ def main():
     dependencies = {name: checkout(name, record) for name, record in lock["dependencies"].items()}
     build = ROOT / "build" / "ps2recomp-tools"
     options = [f"-DFETCHCONTENT_SOURCE_DIR_{name.upper()}={path}" for name, path in dependencies.items()]
-    run("cmake", "-S", source, "-B", build, "-G", "Visual Studio 17 2022", "-A", "x64",
+    run("cmake", "-S", source, "-B", build, "-G", os.environ.get("BT2_CMAKE_GENERATOR", "Visual Studio 17 2022"), "-A", "x64",
         "-DPS2X_BUILD_RECOMP=ON", "-DPS2X_BUILD_ANALYZER=ON", "-DPS2X_BUILD_RUNTIME=OFF",
         "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF", *options)
     run("cmake", "--build", build, "--config", "Debug", "--target", "ps2_recomp", "ps2_analyzer", "--parallel", "1", "--", "/nodeReuse:false")

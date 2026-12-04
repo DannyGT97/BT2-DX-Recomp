@@ -13,7 +13,15 @@ import uuid
 import ee_rewrite
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCAL_CANDIDATE_SHA256 = "f7e5ba8e74657b8533c3a0fedff45de0d052be3a23fe4c475059ef888a81f03e"
+# Accepted executables: retail USA SLUS-21441 and the modified "DX V1.04" disc (same size). The one in rom/ is the one used.
+ACCEPTED_SHA256 = ("f7e5ba8e74657b8533c3a0fedff45de0d052be3a23fe4c475059ef888a81f03e",
+                   "906a1e50d973c2eacce384cbc0db7e38c599311e4f872051d0e4c25708f6c501")
+def _rom_sha256():
+    import hashlib as _h, pathlib as _p
+    rom = _p.Path(__file__).resolve().parents[2] / "rom" / "SLUS_214.41"
+    found = _h.sha256(rom.read_bytes()).hexdigest() if rom.is_file() else None
+    return found if found in ACCEPTED_SHA256 else ACCEPTED_SHA256[0]
+LOCAL_CANDIDATE_SHA256 = _rom_sha256()
 
 
 def validate_map(path, metadata):

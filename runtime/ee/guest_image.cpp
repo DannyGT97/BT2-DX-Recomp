@@ -1,5 +1,6 @@
 #include "ee/guest_image.h"
 #include "services/devices/disc_metadata.h"
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
@@ -7,10 +8,10 @@
 
 namespace {
 constexpr std::uint32_t ram_size=32*1024*1024;
-// SLUS_214.41 of the modified disc "Dragon Ball Z Budokai Tenkaichi 2 DX V1.04": its size and 64-bit FNV-1a hash.
-// (Retail USA SLUS-21441 has the same size and hash 0xC352CFE3D195477E; see README-DX.md.)
+// SLUS_214.41: its size and 64-bit FNV-1a hash. Two discs are accepted: the retail USA release (SLUS-21441)
+// and the modified "Dragon Ball Z Budokai Tenkaichi 2 DX V1.04" (same size, different hash; see README-DX.md).
 constexpr std::uint32_t executable_size=2675936;
-constexpr std::uint64_t executable_hash=0x1038486799C6F54Aull;
+constexpr std::uint64_t executable_hashes[]={0xC352CFE3D195477Eull,0x1038486799C6F54Aull};
 constexpr const char* wrong_disc="This disc image is not Dragon Ball Z: Budokai Tenkaichi 2 (USA, SLUS-21441)";
 
 std::uint32_t le32(std::span<const std::uint8_t> b,std::size_t at) {
@@ -35,7 +36,7 @@ std::vector<std::uint8_t> gameExecutableFromDisc(const std::string& disc_path) {
     if(!file.read(reinterpret_cast<char*>(executable.data()),std::streamsize(size)))throw std::runtime_error("The disc image could not be read");
     std::uint64_t hash=0xCBF29CE484222325ull;
     for(const auto byte:executable)hash=(hash^byte)*0x100000001B3ull;
-    if(hash!=executable_hash)throw std::runtime_error(std::string(wrong_disc)+" (another revision, or a damaged image)");
+    if(std::find(std::begin(executable_hashes),std::end(executable_hashes),hash)==std::end(executable_hashes))throw std::runtime_error(std::string(wrong_disc)+" (another revision, or a damaged image)");
     return executable;
 }
 
