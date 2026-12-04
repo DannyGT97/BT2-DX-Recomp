@@ -14,12 +14,11 @@ This fork changes that expected hash (`runtime/ee/guest_image.cpp`) to the one o
 
 ## Quick use (no compiling)
 
-1. Download and unzip the official [BT2 Recomp v0.2](https://github.com/oric212/BT2-Recomp/releases/tag/v0.2).
-2. Download `tools/dx/patch-dx.ps1` from this repo into that folder.
-3. In that folder run: `powershell -ExecutionPolicy Bypass -File patch-dx.ps1`
-4. Put your DX V1.04 `.iso` in `data` and start `bt2-launcher.exe`.
+1. Download `BT2-DX-Recomp-v0.2.zip` from the [Releases page](https://github.com/DannyGT97/BT2-DX-Recomp/releases/tag/v0.2-dx) and unzip it.
+2. Put your own `Dragon Ball Z Budokai Tenkaichi 2 DX V1.04.iso` in its `data` folder.
+3. Start `bt2-launcher.exe` and choose Play.
 
-The script only swaps the 8-byte expected hash in `bt2-entry-probe.exe` and saves a `.bak` backup.
+The ZIP is the official BT2 Recomp v0.2 release with only the expected disc hash changed. `tools/dx/patch-dx.ps1` applies the same patch to the original release if you prefer.
 
 ## The disc
 
