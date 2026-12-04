@@ -1,4 +1,4 @@
-> **DX fork.** This is a fork of [oric212/BT2-Recomp](https://github.com/oric212/BT2-Recomp) (all recompilation work is theirs, GPL-3.0) adapted to run the modified disc **Dragon Ball Z Budokai Tenkaichi 2 DX V1.04**. See [README-DX.md](README-DX.md).
+> **DX adaptation.** This repository is based on [oric212/BT2-Recomp](https://github.com/oric212/BT2-Recomp) (all recompilation work is theirs, GPL-3.0) adapted to run the modified disc **Dragon Ball Z Budokai Tenkaichi 2 DX V1.04**. See [README-DX.md](README-DX.md).
 
 <p align="center">
   <img src="assets/BT2%20Recomp%20Banner.png" alt="BT2 Recomp banner" width="960">
