@@ -39,6 +39,8 @@ std::function<std::uint16_t()> previous_presses;
 unsigned fields=0,stage_fields=0,answered=0,stopped=0,state_lines=0;
 bool was_answering=false;std::uint32_t last_pointer=0;unsigned unknown_confirms=0;bool confirm_only=false;
 unsigned stores_start=0,stores_seen=0,last_activity=0,box_lines_logged=0;bool stored=false,message_done=false,tapped=false;unsigned tap_left=0;std::uint32_t box_hash=0; // The card layer's writes (services/card_folder.h): a save is done when the card was written.
+// BT2_RAM_DUMP=<field>:<file>[;<field>:<file>...] (tool runs): main RAM written to the file at that field of the pad hook (finding the code and data of a menu).
+std::vector<std::pair<unsigned,std::string>> ram_dumps,shots; // shots: BT2_SHOT=<field>:<file>.ppm[;...], the picture at that field.
 std::ofstream calls_log;std::vector<std::uint8_t> seen_calls;unsigned new_calls=0;
 
 std::uint32_t word(std::uint32_t address) {
@@ -176,6 +178,12 @@ void watchBox() {
 // Once per field: the box is watched, the presses are made.
 std::uint16_t pressesFor() {
     ++fields;
+    for(const auto& [at,file]:shots)if(at==fields && hooks.shot) {hooks.shot(file);std::cerr<<"Picture written at field "<<fields<<" to "<<file<<std::endl;}
+    for(const auto& [at,file]:ram_dumps)if(at==fields) {
+        std::ofstream out(file,std::ios::binary);
+        out.write(reinterpret_cast<const char*>(runtime_->memory().data()),std::streamsize(std::min<std::size_t>(runtime_->memory().size(),0x2000000)));
+        std::cerr<<"RAM dumped at field "<<fields<<" to "<<file<<std::endl;
+    }
     std::uint16_t other=previous_presses?previous_presses():std::uint16_t(0);
     watchBox();
     if(stage==Stage::Idle)return other;
@@ -225,14 +233,31 @@ std::uint16_t pressesFor() {
 namespace autosave {
 void install(EeRuntime& runtime,Hooks given,bool answer) {
     runtime_=&runtime;hooks=std::move(given);answer_=answer;
+    if(const char* list=std::getenv("BT2_SHOT")) {
+        std::string rest=list;
+        for(std::size_t at=0;at<rest.size();) {
+            const auto end=std::min(rest.find(';',at),rest.size());const auto item=rest.substr(at,end-at);const auto colon=item.find(':');
+            if(colon!=std::string::npos)shots.push_back({unsigned(std::stoul(item.substr(0,colon))),item.substr(colon+1)});
+            at=end+1;
+        }
+    }
+    if(const char* dump=std::getenv("BT2_RAM_DUMP")) {
+        std::string rest=dump;
+        for(std::size_t at=0;at<rest.size();) {
+            const auto end=std::min(rest.find(';',at),rest.size());const auto item=rest.substr(at,end-at);const auto colon=item.find(':');
+            if(colon!=std::string::npos)ram_dumps.push_back({unsigned(std::stoul(item.substr(0,colon))),item.substr(colon+1)});
+            at=end+1;
+        }
+    }
     previous_presses=runtime.pad_presses;
     runtime.pad_presses=pressesFor;
     std::cerr<<"Autosave: "<<(answer?"on (answers \"Save game data?\" by itself)":"watching only")<<std::endl;
     // BT2_DEBUG_CALLS=1 (the debug log, host/debug_log.h): every function the game calls is listed the first time it is called, with the
     // time, in calls.log: the ones that appear when a dialog opens are its code. Slows the game down.
-    if(const char* calls=std::getenv("BT2_DEBUG_CALLS"); calls && std::string_view(calls)=="1" && debug_log::enabled()) {
+    const char* calls_path=std::getenv("BT2_CALLS_LOG"); // A tool run's file (no debug log in a direct run).
+    if(const char* calls=std::getenv("BT2_DEBUG_CALLS"); (calls && std::string_view(calls)=="1" && debug_log::enabled()) || calls_path) {
         census_=true;
-        calls_log.open(std::filesystem::path(debug_log::instance().folder())/"calls.log");
+        calls_log.open(calls_path?std::filesystem::path(calls_path):std::filesystem::path(debug_log::instance().folder())/"calls.log");
         calls_log<<"# time_s flip source target (a function called for the first time)\n";
         seen_calls.assign(0x2000000/4/8,0);
         const auto previous=runtime.on_guest_call;

@@ -1248,18 +1248,18 @@ int main(int argc, char** argv) {
                 if (std::getenv(name)) throw std::runtime_error(std::string("BT2_QUICK_START cannot be used with ") + name);
             static struct QuickStartEnd {bool on = false;~QuickStartEnd() {if (on && quick_start::running()) std::cerr << quick_start::summary() << std::endl;}} quick_start_end;
             quick_start_end.on = true;
-            quick_start::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {
-                    // The question boxes stay out of the picture: the window keeps the picture from before they opened (a few flips back in the ring below).
-                    if (!viewer_mode) return;
-                    if (on) {gpu_mirror.freeze((latest_flip + 1) % GpuGsBackend::held_slots);autosave_frozen = true;}
-                    else {autosave_frozen = false;gpu_mirror.unfreeze();}
-                }});
+            quick_start::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {if (viewer_mode) viewer.setCovered(on);}});
         }
         {
             const char* saving = std::getenv("BT2_QUICK_SAVING");
             const bool answer = saving && std::string_view(saving) == "1" && !std::getenv("BT2_NET");
-            if (answer || debug_log::enabled())
-                autosave::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {if (viewer_mode) viewer.setCovered(on);}, [viewer_mode](bool on) {if (viewer_mode) viewer.setBadge(on);}}, answer);
+            if (answer || debug_log::enabled() || std::getenv("BT2_CALLS_LOG") || std::getenv("BT2_RAM_DUMP") || std::getenv("BT2_SHOT"))
+                autosave::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {
+                    // The question boxes stay out of the picture: the window keeps the picture from before they opened (the oldest of the ring above).
+                    if (!viewer_mode) return;
+                    if (on) {gpu_mirror.freeze((latest_flip + 1) % GpuGsBackend::held_slots);autosave_frozen = true;}
+                    else {autosave_frozen = false;gpu_mirror.unfreeze();}
+                }, [viewer_mode](bool on) {if (viewer_mode) viewer.setBadge(on);}, [](const std::string& path) {writePpm(path, gpu_mirror.readback());}}, answer);
         }
 #endif
         // BT2_FIGHT_UNCAPPED (tool runs; the 60 fps study, docs/plans/graphics/HIGH_FRAME_RATE_PLAN.md): the fight's

@@ -17,6 +17,7 @@ struct Hooks {
     std::function<void(bool)> fast;   // Fast forward on or off; may be empty.
     std::function<void(bool)> cover;  // The game's pictures covered or shown; may be empty.
     std::function<void(bool)> badge;  // The saving icon shown or hidden; may be empty.
+    std::function<void(const std::string&)> shot; // Writes the game's last picture as a PPM file (BT2_SHOT, tool runs); may be empty.
 };
 // `answer`: the setting is on (the question is answered); off, the boxes the game opens are only logged (the debug log).
 void install(EeRuntime& runtime,Hooks hooks,bool answer);
