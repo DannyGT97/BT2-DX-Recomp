@@ -14,6 +14,8 @@ draws): the game's screens, the HUD, the pause menu.
   --calls     lists the functions the game calls for the first time (<out>/calls.log): run twice, with and without an action, and
               compare to find the code of that action
   --env       KEY=VALUE: another environment variable of the run (the port's BT2_ switches)
+  --skip-intro  taps buttons at the start so the fight's opening cinematic is skipped (the fight is on from about field 1300)
+  --stop-on   TEXT: stop the run a few seconds after TEXT shows in run.log (a run need not last longer than what it tests)
   --set       settings of the run: key=value (super_sampling, sixty_fps, hd_textures, widescreen, ...)
   --disc      the disc image (default: the one in <lab>\\data)
 
@@ -59,6 +61,8 @@ def main():
     parser.add_argument('--ram', action='append', default=[])
     parser.add_argument('--calls', action='store_true')
     parser.add_argument('--env', action='append', default=[])
+    parser.add_argument('--stop-on', default='')
+    parser.add_argument('--skip-intro', action='store_true')
     parser.add_argument('--set', action='append', default=[])
     parser.add_argument('--seconds', type=int, default=90)
     parser.add_argument('--disc', type=Path)
@@ -107,8 +111,19 @@ def main():
     if args.calls:
         env['BT2_DEBUG_CALLS'] = '1'
         env['BT2_CALLS_LOG'] = str(out / 'calls.log')
-    if args.pad:
-        env['BT2_PAD_SCRIPT'] = args.pad
+    SKIP = '700:cross,706:-,740:circle,746:-,780:start,786:-,820:cross,826:-,860:circle,866:-,900:triangle,906:-,960:cross,966:-'
+    pad = args.pad
+    if args.skip_intro:
+        steps = {}
+        for text in (SKIP, pad):
+            for step in filter(None, text.split(',')):
+                steps[int(step.split(':', 1)[0])] = step
+        pad = ','.join(steps[k] for k in sorted(steps))
+    if env.get('BT2_STRUGGLE_BUTTONS') == '1' and 'BT2_TEXTURE_OVERRIDES' not in env:
+        # The prompt art of the struggle (as the game program gives it): a button instead of the stick.
+        env['BT2_TEXTURE_OVERRIDES'] = str(Path(__file__).resolve().parents[2] / 'assets' / 'struggle-buttons' / 'playstation')
+    if pad:
+        env['BT2_PAD_SCRIPT'] = pad
     shots = {}
     for item in args.shot:
         field, name = item.split(':', 1)
@@ -132,6 +147,13 @@ def main():
             if wanted and all(f.exists() and f.stat().st_size > 0 for f in wanted):
                 time.sleep(2)  # The file is complete.
                 break
+            if args.stop_on:
+                try:
+                    if args.stop_on in (out / 'run.log').read_text(errors='ignore'):
+                        time.sleep(6)
+                        break
+                except OSError:
+                    pass
     finally:
         if process.poll() is None:
             process.terminate()  # This lab's own run only.

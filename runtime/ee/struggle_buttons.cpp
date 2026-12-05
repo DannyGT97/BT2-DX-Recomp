@@ -77,6 +77,18 @@ void blows(std::uint8_t* rdram,R5900Context* ctx,PS2Runtime* base) {
     generated_blows(rdram,ctx,base);
     const auto ram=rt.memory();
     const std::uint32_t state=word(ram,fighter+fighter_state);
+    {   // The fighter's state changes while in 0x180..0x1A0 (an exchange's states), written once each (debug log and tool runs).
+        static std::unordered_map<std::uint32_t,std::uint32_t> last_state;
+        auto& last=last_state[fighter];
+        if(state!=last) {
+            if(state>=0x180 && state<0x1A0) {
+                const std::string line="Exchange of blows: fighter "+std::to_string(fighter)+" state "+std::to_string(state)+" at flip "+std::to_string(rt.gs_display_flips)+", score "+std::to_string(word(ram,fighter+fighter_score));
+                if(debug_log::enabled())debug_log::event(line);
+                std::cerr<<line<<std::endl;
+            }
+            last=state;
+        }
+    }
     if(state<blows_first_state || state>blows_last_state){blows_owed.erase(fighter);return;}
     const std::uint32_t side=word(ram,fighter+fighter_side),system=word(ram,system_pointer)&0x1FFFFFF;
     const std::uint64_t cpu_flag=std::uint64_t(system)+side_records+side_record_size*side+side_cpu;
@@ -92,7 +104,11 @@ void blows(std::uint8_t* rdram,R5900Context* ctx,PS2Runtime* base) {
         if(score>score_cap)score=score_cap;
         std::memcpy(rt.memory().data()+((fighter+fighter_score)&0x1FFFFFF),&score,4);
         static unsigned shown=0;
-        if(debug_log::enabled() && shown<40) {++shown;debug_log::event("Exchange of blows: a press counted, score "+std::to_string(score));}
+        if(shown<40) {
+            ++shown;const std::string line="Exchange of blows: a press counted, score "+std::to_string(score)+" at flip "+std::to_string(rt.gs_display_flips);
+            if(debug_log::enabled())debug_log::event(line);
+            std::cerr<<line<<std::endl;
+        }
     }
 }
 }
