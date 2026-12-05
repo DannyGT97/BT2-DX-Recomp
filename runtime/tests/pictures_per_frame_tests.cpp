@@ -22,35 +22,39 @@ int main() {
         check(pace.fits(1,spacing,0.0),"a slow stretch is not held against later frames");
     }
     {
-        // 120 (3 pictures) that leaves pictures out 3 times in 16 frames goes to 90, then 60; quiet frames bring them back.
+        // 120 (3 pictures) that leaves pictures out in a quarter of its frames goes to 90, then 60; a picture left out now and then
+        // changes nothing; 300 frames later, with few left out lately, one more picture is tried.
         PicturesPerFrame pace;
         pace.frameDone(3,3,false); // The target is taken.
         check(pace.perFrame(3)==3,"the full target at first");
-        pace.frameDone(3,3,true);pace.frameDone(3,3,false);pace.frameDone(3,3,true);
-        check(pace.perFrame(3)==3,"two frames with pictures left out change nothing");
-        check(pace.frameDone(3,3,true),"the third one lowers the pictures per frame");
-        check(pace.perFrame(3)==2,"90 a second");
-        for(int n=0;n<3;++n)pace.frameDone(3,2,true);
+        for(int n=0;n<64;++n)pace.frameDone(3,3,n%10==0);
+        check(pace.perFrame(3)==3,"one frame in ten leaving a picture out stays at 120 (the user's case)");
+        bool lowered=false;for(int n=0;n<32 && !lowered;++n)lowered=pace.frameDone(3,3,n%2==0);
+        check(lowered && pace.perFrame(3)==2,"every other frame leaving one out: 90 a second");
+        for(int n=0;n<16;++n)pace.frameDone(3,2,true);
         check(pace.perFrame(3)==1,"60 a second");
-        for(int n=0;n<5;++n)pace.frameDone(3,1,true);
+        for(int n=0;n<16;++n)pace.frameDone(3,1,true);
         check(pace.perFrame(3)==1,"never fewer than one");
-        for(int n=0;n<299;++n)pace.frameDone(3,1,false);
-        check(pace.perFrame(3)==1,"not tried again before 300 quiet frames");
-        pace.frameDone(3,1,false);
-        check(pace.perFrame(3)==2,"one more picture tried after 300 quiet frames");
-        for(int n=0;n<3;++n)pace.frameDone(3,2,true);
+        // Lowered to 60 at the eighth of those frames: 300 frames after that (a few left out among them) one more picture is tried.
+        for(int n=0;n<250;++n)pace.frameDone(3,1,n%40==0);
+        check(pace.perFrame(3)==1,"not tried again before 300 frames");
+        for(int n=0;n<50;++n)pace.frameDone(3,1,false);
+        check(pace.perFrame(3)==2,"one more picture tried after 300 frames with few left out");
+        for(int n=0;n<8;++n)pace.frameDone(3,2,true);
         check(pace.perFrame(3)==1 && pace.retryFrames()==600,"a try that fails at once waits twice as long");
         for(int n=0;n<600;++n)pace.frameDone(3,1,false);
-        check(pace.perFrame(3)==2,"tried again after 600 quiet frames");
+        check(pace.perFrame(3)==2,"tried again after 600 frames");
         for(int n=0;n<75;++n)pace.frameDone(3,2,false);
         check(pace.retryFrames()==300,"a try that holds brings the wait back");
         check(pace.perFrame(1)==1 && pace.perFrame(2)==2,"never more than the target");
+        for(int n=0;n<400;++n)pace.frameDone(3,2,n%6==0); // About 5 of 32: neither lowered nor raised.
+        check(pace.perFrame(3)==2,"not tried while many are left out");
     }
     {
         // A target chosen again is tried in full at once.
         PicturesPerFrame pace;
         pace.frameDone(3,3,false);
-        for(int n=0;n<6;++n)pace.frameDone(3,3,true);
+        for(int n=0;n<8;++n)pace.frameDone(3,3,true);
         check(pace.perFrame(3)<3,"lowered");
         pace.frameDone(2,2,false);pace.frameDone(3,2,false);
         check(pace.perFrame(3)==3,"the target chosen again: in full");

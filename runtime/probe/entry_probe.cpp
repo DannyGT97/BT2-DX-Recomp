@@ -864,11 +864,16 @@ int main(int argc, char** argv) {
                             const double got = presented >= window_presented ? double(presented - window_presented) : 0, given = handed >= window_handed ? double(handed - window_handed) : 0;
                             const double waited_ms = flip_wait_s * 1000 / double(std::max<std::uint64_t>(1, std::uint64_t(flip) - window_flip));
                             const bool dropped = window_presented && given > 20 && got < 0.9 * given, late_now = in_between->late > window_late + 1;
-                            const bool card_bound = dropped || waited_ms > 4, active = in_between->drawn >= window_drawn + 15; // (Not a loading screen's or a menu's stalls.)
+                            // Not a loading screen's or a menu's stalls, nor a second that took longer (the game stood still under the in-game menu:
+                            // the second after it counted the pause and lowered 60 from 4x to 1x, the user's session of 2026-12-05).
+                            const bool card_bound = dropped || waited_ms > 4, active = in_between->drawn >= window_drawn + 15 && window_s < 2.0;
                             // Not judged while a change settles (its own stalls: pipelines made again at the new resolution).
                             degrade.unfit = !degrade.cooldown && active && card_bound && (dropped || late_now || !sixty_fps::keeping_up) ? degrade.unfit + 1 : 0;
                             shown_share = dropped ? got / given : 1.0;
-                            if (active) degrade.fit = !degrade.cooldown && !card_bound && waited_ms < 1.5 && !late_now && sixty_fps::keeping_up ? degrade.fit + 1 : 0;
+                            // At ease only with every picture of the target drawn: with fewer a frame (the processor's limit, pictures_per_frame.h)
+                            // the card has room that the full target needs (it raised 120 to 2x while drawing 90, and kept that).
+                            const bool full = in_between->picturesPerFrame() >= target;
+                            if (active) degrade.fit = !degrade.cooldown && full && !card_bound && waited_ms < 1.5 && !late_now && sixty_fps::keeping_up ? degrade.fit + 1 : 0;
                             if (degrade.raise_age && ++degrade.raise_age > 15) degrade.raise_age = 0; // The step up held.
                             window_at = std::chrono::steady_clock::now();window_presented = presented;window_handed = handed;window_late = in_between->late;window_drawn = in_between->drawn;window_flip = flip;flip_wait_s = 0;
                         }

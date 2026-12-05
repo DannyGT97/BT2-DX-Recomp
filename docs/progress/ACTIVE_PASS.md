@@ -10,7 +10,9 @@ frame at 90 and 120 are left out when late and fewer per frame when often late (
 Then **the in-game menu opens straight into the settings** (the ways out in a last tab, "Exit"; Back resumes), over the whole screen
 with the game paused, in the game's pause-box blue with a rounded white edge; **the resolution per target remembered between sessions**
 (`user/auto-resolution`), so the first fight starts at it; a fall goes straight to the samples that fit (the card's work per picture
-measured), a step up that did not hold is not retried, and a Vulkan pipeline cache (`user/pipeline-cache.bin`) ends most compile stalls. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
+measured), a step up that did not hold is not retried, and a Vulkan pipeline cache (`user/pipeline-cache.bin`) ends most compile stalls;
+120 holds (the pictures per step lowered only when a quarter of frames leave one out, no step up while fewer are drawn, no judging across
+a pause). Open: two 220 ms flips once at 120 in the lab, not repeated. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
 Gate in this checkout (DX disc only, no PCSX2 captures): the battle run against its DX baseline, the comparisons skipped with the
 reason, `native-services` updated; `python: audio` passes since `scipy` was installed (the user's word, 2026-12-05); the retail disc image is `data/DragonBall Z - Budokai Tenkaichi 2.iso`: the gate with it passes, the battle run on the retail baseline exactly (2026-12-05); the comparisons with PCSX2 still need their captures (`work/pcsx2-capture`, from the original repository or new PCSX2 sessions) ([December history](2026-12.md)).
 
