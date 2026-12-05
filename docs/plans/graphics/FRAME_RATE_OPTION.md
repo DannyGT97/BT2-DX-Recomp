@@ -1,7 +1,16 @@
 # Frame rate option: 30 - 60 - 90 - 120 (the user, 2026-12-05)
 
-Replaces the toggle "60 fps battles" by one setting, **"Frame rate"** (a drop-down), with the values **30, 60, 90 and 120**. (Name chosen with
-the user; the other candidates: "Smooth motion", "Frame rate target".)
+Replaces the toggle "60 fps battles" by one setting, **"Frame rate target"** (a drop-down), with the values **30, 60, 90 and 120** (name chosen
+by the user, 2026-12-05). **Global**: the target applies everywhere the port can make in-between pictures; where it cannot, the game's own rate stays.
+
+## Scope, in the order of work
+
+1. Fights and the open world (the base: 30 -> 60 exists).
+2. 90 and 120 there (two and three in-between pictures).
+3. Story scenes drawn by the engine (the same kind of pictures as a fight's).
+4. Menus (the game steps at 60 a second there; 120 needs one in-between picture; the delicate case: fades, rotations): last, tried with the lab's pictures.
+- Films (the opening, the story's videos) are already-made pictures at 25 or 30 a second: no commands to blend, so they stay at their rate. Loading screens: no.
+- A target that a zone cannot meet exactly is rounded to what it can (a menu has 60 or 120, not 90).
 
 - **30**: as the game draws in battles and the open world (the original rate); no in-between pictures.
 - **60**: one in-between picture between two of the game's 30 pictures a second (what "60 fps battles" does now).
