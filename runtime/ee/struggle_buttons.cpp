@@ -28,7 +28,10 @@ constexpr std::uint32_t face_buttons=0xF000u;
 // frames without. The fight's winner is the higher score. A player's new press of a face button adds to it too.
 constexpr std::uint32_t blows_address=0x230768,blows_size=0x348,fighter_state=0x8E0,fighter_score=0xA3C,score_cap=0x62;
 constexpr std::uint32_t blows_first_state=0x18A,blows_last_state=0x18C;
-constexpr float blows_press_value=4.0f,blows_frame_most=2.0f; // A press's worth (at 100% strength), and the most a frame pays.
+// Parity with the stick (the user, 2026-12-05: the difficulty the same by stick or by button): the stick gives one point a frame at most (while
+// its command bit is on) and the player mashes about 7 presses a second, in 30 frames: a press is worth four (about 28 a second, the stick's
+// most is 30), and a frame never pays more than the stick's one. The CPU's score is the game's own, whichever the player uses.
+constexpr float blows_press_value=4.0f,blows_frame_most=1.0f; // A press's worth (at 100% strength), and the most a frame pays.
 PS2Runtime::RecompiledFunction generated_measure=nullptr,generated_blows=nullptr;
 std::unordered_map<std::uint32_t,float> blows_owed;
 struct Owed {float turn=0;std::uint64_t flip=0;};
