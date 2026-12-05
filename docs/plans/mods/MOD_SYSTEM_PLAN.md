@@ -7,6 +7,10 @@ modified ISO, so that nothing of the game is distributed and each part can be sw
 **The only disc the port accepts is the retail one** (SLUS-21441). The DX disc stops being a disc of its own: it becomes a mod (step 2) over
 the retail disc. A mod's manifest names the disc it was made for (the retail one), and the port checks the executable's hash as it does now.
 
+**Regions:** USA NTSC-U only, as the base (decided 2026-12-05). The port runs code translated from one executable, and the mods point to
+files and positions of that disc, so another region (PAL, Japan) would need its own translated executable and its own mod packages: possible
+later, not planned. A mod's manifest names the disc it is for (`SLUS-21441`).
+
 The port runs the retail game's code (recompiled), so a mod is data: files of the disc replaced, or bytes of them changed. Changes of
 the game's code are out of reach.
 
