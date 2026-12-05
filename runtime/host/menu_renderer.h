@@ -296,12 +296,15 @@ public:
     }
 private:
     // A window with tabs (MenuScreen::tabs), after the BT4 recomp's settings: the game's picture stays visible behind a
-    // translucent panel; the tab bar (the open tab orange, a locked one grey with a padlock), then the open tab's lines:
+    // translucent panel; the tab bar (the open tab white-blue, a locked one dark with a padlock), then the open tab's lines:
     // a check box for an on/off setting, a slider for a number, a drop-down for a choice.
     DisplayFrame tabbed(const MenuScreen& screen,double seconds,const std::string& prompt,const DisplayFrame* backdrop) {
         const int w=int(width_),h=int(height_);
         game_=backdrop;
-        if(side_)std::fill(bits_,bits_+std::size_t(w)*h,0x00080C18u);else background(0);
+        // The game's own pause box (the user, 2026-12-05): a navy panel, darker toward the bottom, with a white-blue edge; the chosen
+        // things in its brighter blue.
+        constexpr std::uint32_t navy=0x000B1978u,navy_top=0x00122283u,navy_low=0x0006106Au,edge=0x00CBD4FFu,bright=0x003E71EDu,control=0x001A2A8Cu,locked_tab=0x000A1250u;
+        if(side_)std::fill(bits_,bits_+std::size_t(w)*h,0x00040A3Cu);else background(0);
         SetBkMode(dc_,TRANSPARENT);
         const int unit=side_?std::max(h/23,12):h/24,pad=unit*2/3;
         const bool has_tabs=!screen.tabs.empty();
@@ -316,11 +319,14 @@ private:
         const auto triangle=[&](double x0,double y0,double x1,double y1,double x2,double y2,std::uint32_t colour,double alpha) {
             blendConvex({x0,y0,x1,y1,x2,y2,x2,y2},3,colour,alpha);
         };
-        rect(left,top,right,bottom,0x00080C18u,side_?1.0:0.74);
-        rect(left,top,right,top+2,0x00E8962Eu,0.9);
+        rect(left,top,right,bottom,navy,side_?1.0:0.88);
+        for(int band=0;band<8;++band) // Darker toward the bottom, as the game's box.
+            rect(left,top+(bottom-top)*(3+band)/11,right,top+(bottom-top)*(4+band)/11,navy_low,(side_?0.6:0.5)*(band+1)/8.0);
+        rect(left,top,right,top+2,edge,0.95);
+        if(!side_) {rect(left,bottom-2,right,bottom,edge,0.95);rect(left,top,left+2,bottom,edge,0.95);rect(right-2,top,right,bottom,edge,0.95);}
         if(side_) { // A side panel: an edge toward the game (the right one: the panel is at the left, the preview at the right) and a lighter band along the top.
-            rect(right-3,top,right,bottom,0x00E8962Eu,0.9);
-            rect(left+3,top,right,top+unit*2+unit/3+unit*3/2+unit/2,0x00101830u,1.0);
+            rect(right-3,top,right,bottom,edge,0.95);rect(right-6,top,right-3,bottom,bright,0.8);
+            rect(left,top+2,right-6,top+unit*2+unit/3+unit*3/2+unit/2,navy_top,1.0);
         }
         textCentred(screen.title,(left+right)/2,top+unit/3,title_,RGB(244,244,248));
         if(!side_) {stroke(right-pad*2,top+unit/2,right-pad,top+unit*3/2,2,0x00D8DCE8u,0.9);stroke(right-pad,top+unit/2,right-pad*2,top+unit*3/2,2,0x00D8DCE8u,0.9);}
@@ -343,16 +349,16 @@ private:
             while(first_tab>0 && used+widths[first_tab-1]<=bar-unit) {--first_tab;used+=widths[first_tab];}
             last_tab=screen.tab+1;
             while(last_tab<screen.tabs.size() && used+widths[last_tab]<=bar-unit) {used+=widths[last_tab];++last_tab;}
-            if(first_tab>0)text("<",left+pad/3,tab_y+tab_h/4,tab_font,RGB(232,150,46));
-            if(last_tab<screen.tabs.size())text(">",right-pad,tab_y+tab_h/4,tab_font,RGB(232,150,46));
+            if(first_tab>0)text("<",left+pad/3,tab_y+tab_h/4,tab_font,RGB(203,212,255));
+            if(last_tab<screen.tabs.size())text(">",right-pad,tab_y+tab_h/4,tab_font,RGB(203,212,255));
             tx=left+pad+unit/3;
         }
         for(unsigned n=first_tab;n<last_tab;++n) {
             const auto& t=screen.tabs[n];
             const int tw=extent(t.name,tab_font)+unit*2/3+(t.locked?unit*4/5:0);
             const bool open=n==screen.tab;
-            rect(tx,tab_y,tx+tw,tab_y+tab_h,open?0x00E8962Eu:t.locked?0x00141824u:0x00243A5Cu,open?0.95:t.locked?0.8:0.88);
-            const COLORREF colour=open?RGB(28,18,6):t.locked?RGB(96,102,116):RGB(214,222,236);
+            rect(tx,tab_y,tx+tw,tab_y+tab_h,open?edge:t.locked?locked_tab:control,open?0.97:t.locked?0.8:0.92);
+            const COLORREF colour=open?RGB(11,25,120):t.locked?RGB(96,106,150):RGB(222,228,248);
             const int ty=tab_y+(tab_h-tab_size*4/3)/2;
             if(open)plainText(t.name,tx+unit/3,ty,tab_font,colour);else text(t.name,tx+unit/3,ty,tab_font,colour);
             if(t.locked) { // A padlock: a body and a shackle.
@@ -363,7 +369,7 @@ private:
             }
             tx+=tw+unit/4;
         }
-        if(has_tabs)rect(left+pad,tab_y+tab_h+unit/4,right-pad,tab_y+tab_h+unit/4+1,0x00E8962Eu,0.7);
+        if(has_tabs)rect(left+pad,tab_y+tab_h+unit/4,right-pad,tab_y+tab_h+unit/4+1,edge,0.7);
         // The lines.
         const unsigned count=unsigned(screen.entries.size());
         const int y0=has_tabs?tab_y+tab_h+unit:top+unit*3,foot=unit*5,row=unit*13/10;
@@ -377,14 +383,14 @@ private:
         for(unsigned n=first;n<count && n<first+room;++n,y+=row) {
             const auto& e=screen.entries[n];
             const bool on=n==screen.highlighted,usable=e.usable();
-            if(on)rect(left+pad/2,y,right-pad/2,y+row-2,0x0060A8F0u,0.22+0.06*pulse);
-            const COLORREF colour=!usable?RGB(90,96,110):on?RGB(BYTE(120+30*pulse),BYTE(210+20*pulse),255):RGB(206,212,224);
+            if(on) {rect(left+pad/2,y,right-pad/2,y+row-2,bright,0.42+0.08*pulse);rect(left+pad/2,y,left+pad/2+3,y+row-2,edge,0.95);}
+            const COLORREF colour=!usable?RGB(96,106,150):on?RGB(255,255,255):RGB(214,220,244);
             const int ty=y+(row-unit*9/10*4/3)/2;
             int lx=left+pad*3/2;
             if(e.kind==MenuEntry::Kind::Toggle) {
                 const int box=row*6/10,bx=lx,by=y+(row-box)/2;
                 const bool checked=e.checked && e.checked();
-                rect(bx,by,bx+box,by+box,checked?0x00E8962Eu:0x00243A5Cu,usable?0.95:0.5);
+                rect(bx,by,bx+box,by+box,checked?bright:control,usable?0.95:0.5);
                 rect(bx,by,bx+box,by+1,0x00A8B4CCu,0.6);rect(bx,by+box-1,bx+box,by+box,0x00A8B4CCu,0.6);rect(bx,by,bx+1,by+box,0x00A8B4CCu,0.6);rect(bx+box-1,by,bx+box,by+box,0x00A8B4CCu,0.6);
                 if(checked) {
                     stroke(bx+box*0.2,by+box*0.52,bx+box*0.42,by+box*0.75,box/7.0+1,0x00FFFFFFu,0.98);
@@ -398,15 +404,15 @@ private:
             if(e.kind==MenuEntry::Kind::Slider) {
                 const double f=e.fraction?std::min(std::max(e.fraction(),0.0),1.0):0.0;
                 const int track_w=control_w*68/100,bx=cx0,by=y+row/2-unit/8;
-                rect(bx,by,bx+track_w,by+unit/4,0x00243A5Cu,usable?0.95:0.5);
-                rect(bx,by,bx+int(track_w*f),by+unit/4,0x00E8962Eu,usable?0.95:0.4);
+                rect(bx,by,bx+track_w,by+unit/4,control,usable?0.95:0.5);
+                rect(bx,by,bx+int(track_w*f),by+unit/4,bright,usable?0.95:0.4);
                 const int kx=bx+int(track_w*f);
-                rect(kx-unit/6,y+row/2-unit*3/8,kx+unit/6,y+row/2+unit*3/8,0x00F4B860u,usable?1.0:0.5);
+                rect(kx-unit/6,y+row/2-unit*3/8,kx+unit/6,y+row/2+unit*3/8,edge,usable?1.0:0.5);
                 textRight(value,cx1,ty,entry_font,!usable?RGB(90,96,110):on?RGB(240,240,244):RGB(170,184,204));
             } else if(e.kind==MenuEntry::Kind::Choice || (e.kind==MenuEntry::Kind::Plain && e.adjust && !e.confirm && !value.empty())) {
                 const int by=y+row/10,bh=row*8/10;
-                rect(cx0,by,cx1,by+bh,0x00243A5Cu,usable?0.92:0.5);
-                rect(cx0,by+bh-2,cx1,by+bh,on?0x00E8962Eu:0x006C7C98u,0.9);
+                rect(cx0,by,cx1,by+bh,control,usable?0.92:0.5);
+                rect(cx0,by+bh-2,cx1,by+bh,on?edge:0x005D74C7u,0.9);
                 const std::string shown=fit(value,entry_font,control_w-unit*2);
                 text(shown,cx0+unit/2,ty,entry_font,!usable?RGB(90,96,110):RGB(236,238,244));
                 triangle(cx1-unit*7/10,by+bh/2-unit/6,cx1-unit/5,by+bh/2-unit/6,cx1-unit*9/20,by+bh/2+unit/6,0x00D8DCE8u,usable?0.95:0.4);
@@ -418,8 +424,8 @@ private:
         }
         if(count>room) { // A scroll bar at the right.
             const int th=bottom-foot-y0,bh=std::max(th*int(room)/int(count),unit);
-            rect(right-pad/3-3,y0,right-pad/3,y0+th,0x00243A5Cu,0.7);
-            rect(right-pad/3-3,y0+(th-bh)*int(first)/std::max(int(count-room),1),right-pad/3,y0+(th-bh)*int(first)/std::max(int(count-room),1)+bh,0x00E8962Eu,0.9);
+            rect(right-pad/3-3,y0,right-pad/3,y0+th,control,0.7);
+            rect(right-pad/3-3,y0+(th-bh)*int(first)/std::max(int(count-room),1),right-pad/3,y0+(th-bh)*int(first)/std::max(int(count-room),1)+bh,edge,0.9);
         }
         // The chosen line's note (or the prompt), over the keys.
         const std::string note=!prompt.empty()?prompt:screen.entries[screen.highlighted].note;
@@ -434,10 +440,10 @@ private:
             }
             if(!line.empty())lines.push_back(line);
             int ny=bottom-unit*7/2-(int(std::min<std::size_t>(lines.size(),2))-1)*unit*4/5;
-            for(std::size_t i=0;i<lines.size() && i<2;++i,ny+=unit*4/5)text(fit(lines[i],note_,room_w),left+pad,ny,note_,!prompt.empty()?RGB(255,225,120):RGB(176,186,204));
+            for(std::size_t i=0;i<lines.size() && i<2;++i,ny+=unit*4/5)text(fit(lines[i],note_,room_w),left+pad,ny,note_,!prompt.empty()?RGB(255,225,120):RGB(180,192,236));
         }
-        rect(left+pad,bottom-unit*7/4,right-pad,bottom-unit*7/4+1,0x006C7C98u,0.5);
-        text(side_?(has_tabs?"Arrows: move   Enter: choose   Esc: back   Q / E: tab":"Arrows: move   Enter: choose   Esc: back"):"D-pad: move    Cross / Enter: choose    Triangle / Esc: back    L1 / R1 (Q / E): tab",left+pad,bottom-unit*3/2,note_,RGB(190,198,214));
+        rect(left+pad,bottom-unit*7/4,right-pad,bottom-unit*7/4+1,0x005D74C7u,0.7);
+        text(side_?(has_tabs?"Arrows: move   Enter: choose   Esc: back   Q / E: tab":"Arrows: move   Enter: choose   Esc: back"):"D-pad: move    Cross / Enter: choose    Triangle / Esc: back    L1 / R1 (Q / E): tab",left+pad,bottom-unit*3/2,note_,RGB(196,206,244));
         DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
         return frame;
     }

@@ -588,6 +588,9 @@ Variants and checks:
   one by one (the newer frame at the same flip, the older one a flip before).
 - **`BT2_SIXTY_FPS_SLOW=<from flip>:<to flip>:<ms>`** makes each in-between picture of those flips that much slower, to
   check that the pictures pause and resume under load; the end of the run counts these stretches.
+- **`BT2_FRAME_PICTURES=<1|2|3>`** (tool runs) the in-between pictures per game step (the frame rate target 60, 90, 120);
+  **`BT2_AUTO_RESOLUTION=1`** lets the internal resolution lower itself as in a player's game (`tools/dx/lab.py` sets both);
+  **`BT2_TEST_SET="<flip>:target=<30|60|90|120>,..."`** changes the target at those flips, as the menu does.
 - **`BT2_FIGHT_UNCAPPED=<flip>`** (test runs) lifts the fight's 30 fps wait (`0x28C790`) from that flip on, so the
   fight steps once per field and runs at double speed. Used in the 60 fps study.
 

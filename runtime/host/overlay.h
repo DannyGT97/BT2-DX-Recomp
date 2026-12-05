@@ -40,13 +40,13 @@ inline void openOverlayMenu(MenuHost& host,Settings& settings,const std::functio
         screen.entries.push_back(menuAction("Yes",[&host,&result,chosen]{result=chosen;host.finished=true;},"Progress that the game has not saved is lost."));
         host.menu.open(std::move(screen));
     };
-    MenuScreen main;main.title="Paused";
-    main.entries.push_back(menuAction("Resume",[&]{host.finished=true;}));
-    // The settings with tabs (menu_screens::settingsTabs), listed over the game.
-    main.entries.push_back(menuAction("Settings",[&]{host.menu.open(menu_screens::settingsTabs(host,settings,changed));},"Video, effects, audio, UI, controls and more (L1 / R1: change tab)."));
-    main.entries.push_back(menuAction("Return to the title screen",[=]{confirmed("Return to the title screen?",OverlayResult::Title);},"Starts the game again; the logos and films pass in fast forward."));
-    main.entries.push_back(menuAction("Quit to the launcher",[=]{confirmed("Quit to the launcher?",OverlayResult::Launcher);}));
-    main.entries.push_back(menuAction("Quit game",[=]{confirmed("Quit the game?",OverlayResult::Quit);}));
+    // The menu is the settings with tabs (menu_screens::settingsTabs) from the start; the ways out of the game are its last tab,
+    // "Exit" (L1 from Video reaches it). Back (Triangle, Escape) resumes the game: no "Resume" line (the user, 2026-12-05).
+    std::vector<MenuEntry> exits;
+    exits.push_back(menuAction("Return to the title screen",[=]{confirmed("Return to the title screen?",OverlayResult::Title);},"Starts the game again; the logos and films pass in fast forward."));
+    exits.push_back(menuAction("Quit to the launcher",[=]{confirmed("Quit to the launcher?",OverlayResult::Launcher);},"Progress the game has not saved is lost."));
+    exits.push_back(menuAction("Quit game",[=]{confirmed("Quit the game?",OverlayResult::Quit);},"Progress the game has not saved is lost."));
+    MenuScreen main=menu_screens::settingsTabs(host,settings,changed,{},{},std::move(exits));
     host.menu.open(std::move(main));
     host.menu.on_leave_root=[&host]{host.finished=true;}; // Back resumes.
 }

@@ -17,7 +17,7 @@ not an emulator. The [implementation plan](project/IMPLEMENTATION_PLAN.md) expla
 | Story mode | 🟢 Tested | Partly played. All 200 story parts and 73 towns have been run. |
 | Sound | 🟢 Tested | Music, voices and effects are mixed the way the game's own sound driver mixes them. Checked by listening. |
 | Saves | ✅ Matches the original | Save files are identical, byte for byte, to the ones the original game writes. |
-| Enhancements | 🟢 Tested | HD textures, super-sampling up to 16x, widescreen, 60 fps battles, fast loading and quick start. |
+| Enhancements | 🟢 Tested | HD textures, super-sampling up to 16x, widescreen, a frame rate target of 60, 90 or 120 in fights, fast loading and quick start. |
 | Online battle | 🟢 Tested | Two players on different PCs fight over the internet, joined by a code. Played between two homes. |
 
 **Code:** all 11,139 functions of the game's main program, and the 494 in its `DBZP.BIN` file, are compiled to
@@ -71,6 +71,13 @@ film decoder's rounding.
 
 ## Latest
 
+- **2026-12-05: frame rate target 30, 60, 90 or 120.** The setting replaces "60 fps battles" in fights and the open
+  world. After the user's first try (changes took seconds to settle, with drops meanwhile and now and then in play), the
+  target now applies at once: the internal resolution is lowered only when the graphics card is the limit, in fewer and
+  quicker steps, comes back up when the card is at ease, and is remembered per target. When the processor is the limit,
+  90 and 120 draw one picture fewer per game step for a while instead of stopping all in-between pictures.
+- **2026-12-05: the in-game menu opens straight into the settings**, with the ways out of the game in a last tab, "Exit", and
+  the colours of the game's own pause box.
 - **2026-11-28: the game starts without a sound device.** A player's game closed at once with code 1
   ([issue 5](https://github.com/oric212/BT2-Recomp/issues/5)). Windows reported no playback device, and the game
   refused to start without one. It now runs without sound and writes "Sound off" and the reason in its log. The same
@@ -87,7 +94,7 @@ film decoder's rounding.
   **Quick start**, which goes straight to the main menu with your save loaded.
 - **2026-11-12 and 13: the fight compared with PCSX2.** The fight's logic and graphics match. Four translation
   faults were fixed, and after three fixes the services' answers match from boot to the title demo.
-- Older entries: [November](progress/2026-11.md), [October](progress/2026-10.md).
+- Older entries: [December](progress/2026-12.md), [November](progress/2026-11.md), [October](progress/2026-10.md).
 
 ## Open reports
 

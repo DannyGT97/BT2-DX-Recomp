@@ -2,6 +2,7 @@
 // driven by presses, presses from held buttons, the combination that opens the in-game menu and
 // fast forward.
 #include "host/launcher.h"
+#include "host/overlay.h"
 #include "host/menu_input.h"
 #include "host/menu_model.h"
 #include "host/settings.h"
@@ -468,6 +469,21 @@ int main() {
                 host.menu.press(MenuKey::NextTab);
             }
         }
+    }
+    {
+        // The in-game menu opens straight into the settings; the ways out of the game are the last tab; Back resumes (the user, 2026-12-05).
+        Settings settings;ViewerWindow window;HostInput input;MenuHost host(window,input);
+        const std::function<void()> changed=[]{};OverlayResult result=OverlayResult::Resume;
+        openOverlayMenu(host,settings,changed,result);
+        const auto& screen=host.menu.screen();
+        check(screen.tabs.size()==13 && screen.tab==0 && screen.tabs[0].name=="Video","the settings' tabs first, Video open");
+        check(screen.tabs.back().name=="Exit" && !screen.tabs.back().locked,"Exit is the last tab");
+        check(labels(MenuScreen{screen.tabs.back().name,screen.tabs.back().entries})==std::vector<std::string>{"Return to the title screen","Quit to the launcher","Quit game"},"the ways out");
+        host.menu.press(MenuKey::PrevTab);check(host.menu.screen().tabs[host.menu.screen().tab].name=="Exit","L1 from Video reaches Exit");
+        host.menu.press(MenuKey::Down);host.menu.press(MenuKey::Confirm);
+        check(host.menu.screen().title=="Quit to the launcher?","a way out asks first");
+        host.menu.press(MenuKey::Back);check(!host.finished && host.menu.screen().tabs.size()==13,"No goes back to the tabs");
+        host.menu.press(MenuKey::Back);check(host.finished && result==OverlayResult::Resume,"Back on the tabs resumes the game");
     }
     {
         // The debug log writes its files and the figures of a second.

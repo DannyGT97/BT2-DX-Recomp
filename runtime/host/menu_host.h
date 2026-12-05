@@ -349,10 +349,12 @@ inline MenuScreen controls(MenuHost& host,Settings& s,std::function<void()> chan
     screen.entries.push_back(toggle("Beam struggles by buttons",s.struggle_buttons,changed,"Mash Square (X on an Xbox pad) to push in a beam struggle; turning the sticks still works. From the next start."));
     return screen;
 }
-// The settings as a window with tabs (MenuScreen::tabs), the in-game menu's Settings (the user, 2026-12-04: after the BT4
-// recomp's). Every setting sits in the tab of its kind; a tab with nothing to set yet is locked (shown, not enterable).
+// The settings as a window with tabs (MenuScreen::tabs), the in-game menu (the user, 2026-12-04: after the BT4 recomp's).
+// Every setting sits in the tab of its kind; a tab with nothing to set yet is locked (shown, not enterable). `exits` (the
+// in-game menu's way out of the game: the title screen, the launcher, quitting) make a last tab, "Exit" (the user, 2026-12-05:
+// the menu opens straight into the settings, without a first screen).
 inline MenuScreen settingsTabs(MenuHost& host,Settings& s,std::function<void()> changed,
-                               std::function<std::optional<std::string>()> pack={},std::vector<MenuEntry> files={}) {
+                               std::function<std::optional<std::string>()> pack={},std::vector<MenuEntry> files={},std::vector<MenuEntry> exits={}) {
     MenuScreen screen;screen.title="Settings";
     const auto take=[](const MenuScreen& from,std::initializer_list<const char*> labels) {
         std::vector<MenuEntry> out;
@@ -541,6 +543,7 @@ inline MenuScreen settingsTabs(MenuHost& host,Settings& s,std::function<void()> 
     }
     screen.tabs.push_back(t);
     t=MenuTab{};t.name="Updates";t.locked=true;screen.tabs.push_back(t);
+    if(!exits.empty()) {t=MenuTab{};t.name="Exit";t.entries=std::move(exits);screen.tabs.push_back(t);}
     // What applies while the game runs (host/live_flags.h, the live hook of the entry probe): its note says so.
     for(auto& tab:screen.tabs)for(auto& e:tab.entries) {
         for(const char* live:{"Variable refresh rate","Low input lag","Outline","Aspect ratio","Fast loading"}) {

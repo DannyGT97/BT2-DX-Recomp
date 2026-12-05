@@ -1,10 +1,18 @@
 # Resume handoff
 
-Updated: 2026-11-28. Finished work: [November history](2026-11.md).
+Updated: 2026-12-05. Finished work: [December history](2026-12.md).
 
 ## State
 
-No pass is open. Last done (2026-11-28): **the game starts without a sound device** ([issue 5](https://github.com/oric212/BT2-Recomp/issues/5): with no playback device the run goes on in silence and logs "Sound off"; the HD textures named in the report were not the cause) ([November history](2026-11.md)). Gate: passed (31/31, battle hash `aeff76be1011da3b`).
+No pass is open. Last done (2026-12-05): **the frame rate target (30/60/90/120) applies at once, without the drops the user saw**: the
+internal resolution falls only when the card is the limit, quicker, back up when at ease, remembered per target; the other pictures of a
+frame at 90 and 120 are left out when late and fewer per frame when often late (`gs/gpu/pictures_per_frame.h`) ([December history](2026-12.md)).
+Then **the in-game menu opens straight into the settings** (the ways out in a last tab, "Exit"; Back resumes) in the game's pause-box
+blue. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
+Gate in this checkout: the battle run, `native-services` and `python: audio` fail without these changes too, and the PCSX2 comparisons
+have no captures here ([December history](2026-12.md)).
+
+Before it (2026-11-28): **the game starts without a sound device** ([issue 5](https://github.com/oric212/BT2-Recomp/issues/5): with no playback device the run goes on in silence and logs "Sound off"; the HD textures named in the report were not the cause) ([November history](2026-11.md)). Gate: passed (31/31, battle hash `aeff76be1011da3b`).
 
 Before it (2026-11-17): **the guides rewritten for readers** (the player's guide, online, building) and a new **saves guide** (`docs/guides/release/SAVES.md`, packaged as `SAVES.txt` from the next release) ([November history](2026-11.md)). Gate: passed (31/31, battle hash `aeff76be1011da3b`).
 
@@ -36,6 +44,8 @@ The pass was ended by the user while a session for fight frames 900 and 1500 (`g
 
 ## Waiting for the user
 
+- **In-game menu (2026-12-05):** the settings at once, the Exit tab, the pause-box blue.
+- **Frame rate target (2026-12-05):** their try at their settings (16x, HD): a change of target while fighting and in the open world should apply at once (one short stall when the resolution changes); no drops of a second at 90 and 120; which resolution each target settles at.
 - **Controllers (2026-11-16):** a DualShock 4 (USB and Bluetooth) and an 8BitDo in D-input mode tried in play: the buttons where expected (face buttons by position: bottom is Cross), the sticks and d-pad; the DualSense and Xbox pads as before; two pads for 1P vs 2P.
 - **Release v0.2 (2026-11-16):** players' reports; whether the fights' shouts (not checked: effects or streams) sit right against the voices.
 - **Quick start (2026-11-13):** their try of the setting (Settings, Game files): the black screen while the logos and film pass, the time to the main menu, their save loaded; on a new card the save created.

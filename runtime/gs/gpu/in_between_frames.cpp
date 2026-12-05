@@ -46,6 +46,7 @@ InBetweenFrames::~InBetweenFrames() {
         const auto gs=mirror_.renderThreadTotals();
         std::cerr<<"; its GS thread per frame: "<<gs.busy*1000/double(started_)<<" ms working, "<<gs.processor*1000/double(started_)<<" ms of processor time";
     }
+    if(extra_drawn+extras_skipped)std::cerr<<"; other pictures of a frame: "<<extra_drawn<<" drawn, "<<extras_skipped<<" left out (not ready in time), "<<fewer<<" times fewer per frame";
     std::cerr<<std::endl;
 }
 
@@ -136,11 +137,13 @@ void InBetweenFrames::start(bool fight,const Vif1& vif1,const std::array<std::ui
     previous_fight_=fight && !replay_only && !resting_; // The next frame is drawn as it comes (not while resting: keepPace).
     {
         std::lock_guard<std::mutex> hold(lock_);
-        jobs_.push_back(Job{std::move(finished),privileged,crt_mode,field,started_});
+        jobs_.push_back(Job{std::move(finished),privileged,crt_mode,field,started_,std::chrono::steady_clock::now()});
         ready_=false;++started_;
     }
     thread_.pushTask([this]{run();});
 }
+
+unsigned InBetweenFrames::live_flags_target() {return live_flags::pictures_between.load();}
 
 InBetweenFrames::Event& InBetweenFrames::Frame::next(bool vif1) {
     if(used==events.size())events.emplace_back();
@@ -169,7 +172,7 @@ void InBetweenFrames::hand() {
     for(std::size_t n=f.handed;n<f.used;++n)events.push_back(&f.events[n]);
     if(events.empty())return;
     const bool first=!f.streamed;
-    if(first)f.count=std::clamp(live_flags::pictures_between.load(),1u,3u); // The frame rate target as the frame begins.
+    if(first)f.count=picturesPerFrame(); // The frame rate target as the frame begins (as the processor allows).
     const float t=1.0f/float(f.count+1);
     f.streamed=true;f.handed=f.used;
     // Its failure is the frame's (wait rethrows it); nothing is drawn after one.
@@ -302,8 +305,18 @@ bool InBetweenFrames::draw(Frame finished,const Job& job) {
             // The other pictures of the frame (the frame rate target: 90 and 120), each drawn again from the frame's recorded lists.
             if(finished.count>1) {
                 markFirst(job,true);
-                for(unsigned index=1;index<finished.count;++index)drawExtra(finished,job,index,finished.count);
-            }
+                // Each is shown 2 fields / (count + 1) after the one before, the first that long after the flip's own picture (about when the
+                // job started): one that cannot be ready by then is left out, with the rest of the frame's.
+                const double spacing=2.0*1001.0/60000.0/double(finished.count+1);
+                bool skipped=false;
+                for(unsigned index=1;index<finished.count;++index) {
+                    const auto now=std::chrono::steady_clock::now();
+                    if(!pace_.fits(index,spacing,std::chrono::duration<double>(now-job.at).count())) {skipped=true;extras_skipped+=finished.count-index;break;}
+                    drawExtra(finished,job,index,finished.count);
+                    pace_.took(std::chrono::duration<double>(std::chrono::steady_clock::now()-now).count(),spacing);
+                }
+                fewer+=pace_.frameDone(live_flags_target(),finished.count,skipped);
+            } else pace_.frameDone(live_flags_target(),finished.count,false);
         } else ++(finished.fight?unpaired:not_fights);
     } else {
         if(!replay_only)++(finished.fight?unpaired:not_fights);

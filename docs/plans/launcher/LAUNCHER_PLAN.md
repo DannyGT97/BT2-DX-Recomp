@@ -103,6 +103,13 @@ Opened and closed with a configurable combination. Default: the PS button on a D
 
 Changes made in the overlay are written to the settings file, so the launcher shows them next time.
 
+**Since 2026-12-05 (the user):** the overlay opens straight into the settings with tabs (`menu_screens::settingsTabs`, Video first);
+the ways out of the game (return to the title screen, quit to the launcher, quit the game, each confirmed) are its last tab, **Exit**
+(L1 from Video reaches it); Back (Triangle, Escape) resumes, so there is no "Resume" line and no first screen. The panel takes the
+colours of the game's own pause box: navy (`#0B1978`), darker toward the bottom, a white-blue edge (`#CBD4FF`), the chosen line and
+the checked boxes in its brighter blue (`#3E71ED`), measured on the user's screenshot. The online battle's menu (Resume, End online
+battle) is unchanged.
+
 **Why not Start + Select by default.** Both mean something to the game, and the first of the two reaches the game before the combination is complete (Start pauses a fight under the overlay). The two stick buttons pressed together are rare in play, and the press that completes the combination is not passed on. Start + Select stays available as a choice in Controls.
 
 ### Fast forward

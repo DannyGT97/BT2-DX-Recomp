@@ -24,9 +24,11 @@
 #pragma once
 #include "gs/cpu/gs_command_sink.h"
 #include "gs/gpu/gpu_gs_mirror.h"
+#include "gs/gpu/pictures_per_frame.h"
 #include "gs/textures/gs_texture_names.h"
 #include "vu/vif1.h"
 #include "vu/vif1_blend.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bitset>
@@ -110,6 +112,9 @@ public:
     // `index` (0 first) of `count` pictures drawn for the job (the frame rate target: 1 for 60 a second, 2 for 90, 3 for 120).
     std::function<void(std::uint64_t job,unsigned index,unsigned count)> on_picture;
     unsigned extra_drawn=0; // The pictures after the first one of a job (the thread's).
+    // The frame rate target as the processor allows (gs/gpu/pictures_per_frame.h).
+    unsigned extras_skipped=0,fewer=0; // Other pictures left out (not ready in time); times the pictures per frame were lowered.
+    unsigned picturesPerFrame() const {return pace_.perFrame(live_flags_target());}
     std::uint64_t refused_pairs=0,blended_words=0; // Changed unpack pairs left as they are, words blended (vu/vif1_blend.h).
     double waited_seconds=0; // The game's thread waiting for the frame.
     unsigned paced_waits=0; // Flips at which keepPace waited (more than 2 ms).
@@ -142,7 +147,9 @@ private:
     std::vector<Frame> free_; // Frames the thread is done with, to record into again (under lock_).
     bool previous_fight_=false; // The game's thread's copy of the last finished frame's `fight`.
     // The thread's job at a flip: the finished frame and how to scan it out.
-    struct Job {Frame frame;std::array<std::uint64_t,15> privileged{};unsigned crt_mode=0,field=0;std::uint64_t id=0;};
+    struct Job {Frame frame;std::array<std::uint64_t,15> privileged{};unsigned crt_mode=0,field=0;std::uint64_t id=0;std::chrono::steady_clock::time_point at{};};
+    static unsigned live_flags_target(); // live_flags::pictures_between (in the .cpp: the header stays free of the host's flags).
+    PicturesPerFrame pace_;
     struct Held {std::uint64_t job=~0ull;bool ready=false;std::pair<unsigned,unsigned> size{};};
     std::array<Held,GpuGsBackend::held_slots> held_; // By job % held_slots (under lock_).
     // Jobs in order (the thread takes the front one with its task); `started` and `finished` count them.

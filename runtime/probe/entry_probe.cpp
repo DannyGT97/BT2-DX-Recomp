@@ -629,6 +629,8 @@ int main(int argc, char** argv) {
             // Started at the beginning when the setting is on, and while playing when the player switches it on (below, at a flip).
             static const auto begin_in_between = [&](const char* sixty) {
                 if (const char* pictures = std::getenv("BT2_FRAME_PICTURES")) live_flags::pictures_between = std::clamp(unsigned(std::atoi(pictures)), 1u, 3u); // Tool runs: the pictures between two of the game's.
+                // Tool runs (the lab): the internal resolution lowers itself as in a player's session (there the setting gives it).
+                if (std::getenv("BT2_AUTO_RESOLUTION") && !live_flags::super_sampling.load()) live_flags::super_sampling = super_sampling;
                 if (std::getenv("BT2_VIF1_DUMP") || std::getenv("BT2_VIF1_REPLACE")) throw std::runtime_error("BT2_SIXTY_FPS excludes BT2_VIF1_DUMP and BT2_VIF1_REPLACE");
                 in_between = std::make_unique<InBetweenFrames>(gpu_mirror, runtime.vif1, live_flags::super_sampling.load() ? live_flags::super_sampling.load() : super_sampling,
                                                                std::getenv("BT2_HD_TEXTURES") != nullptr || std::getenv("BT2_TEXTURE_OVERRIDES") != nullptr,
@@ -785,56 +787,99 @@ int main(int argc, char** argv) {
                 bool in_between_ready = false;
                 // Checks and snapshots wait for the frame; play only keeps the in-between thread within a frame of the game.
                 static const bool exact_in_between = in_between && (in_between->replay_only || in_between->scan_replay || std::getenv("BT2_SIXTY_FPS_SNAPSHOT"));
-                // 60 fps battles draw every frame twice, on a second renderer (about two gigabytes more and as much work): when the card
-                // cannot keep up (the in-between pictures late for seconds) or its video memory is nearly full, the internal resolution
-                // steps down by itself (the four-times scanout first, then the samples: 16, 8, 4, 2, 1) until they do; the player's
-                // setting stays as chosen and comes back when 60 fps battles end or the setting is changed. Only when nothing is left
-                // to lower do the in-between pictures stop (a steady 30).
+                // The in-between pictures draw every frame again, once per picture, on a second renderer (about two gigabytes more and as much
+                // work): when the card cannot keep up or its video memory is nearly full, the internal resolution steps down by itself (the
+                // four-times scanout first, then the samples: 16, 8, 4, 2, 1) until it does; the player's setting stays as chosen and comes back when
+                // the in-between pictures end or the setting is changed. Only when nothing is left to lower do the in-between pictures stop.
+                // Since 2026-12-05 (the user: changing the target took seconds to settle, with drops meanwhile, and 120 ended at 1x):
+                // - Only the card's limit lowers it: the flips waiting for the GPU (over 4 ms a flip in a second) or the presenter dropping pictures.
+                //   When the processor is the limit (the second renderer's thread), lowering the resolution does not help: InBetweenFrames then
+                //   draws fewer pictures per frame instead. (Expecting 0.87 x 30 x (n + 1) pictures a second also lowered it when the pictures kept
+                //   up but some frames have none by design: 16x -> 4x at 60 with no picture late.)
+                // - A step after 2 such seconds (were 3), the seconds after a change not judged (its own stalls led to 16x -> 1x at 60 in 6 seconds
+                //   in the lab, where 4x keeps up), and two steps at once from 16x or 8x when far behind.
+                // - After 30 seconds of pictures with the card at ease (the flips' wait under 1.5 ms) one step back up is tried; when the card falls
+                //   behind again within 15 seconds the target keeps the lower one for the session.
+                // - The resolution found for each target is kept for the session: choosing a target again takes it at once; a target not tried yet
+                //   starts from the last one's resolution scaled by the pictures a step (the card's work is about pictures x samples).
                 static bool quad_scanout_now = false; // Whether the four-times scanout is in use (set below, at every flip).
-                static struct Degrade {unsigned cap = 0, last_wanted = 0, unfit = 0, cooldown = 0;bool quad_off = false;} degrade;
+                static struct Degrade {unsigned cap = 0, last_wanted = 0, unfit = 0, cooldown = 0, target = 0, fit = 0, raise_age = 0;bool quad_off = false;std::array<unsigned, 4> cap_for{};std::array<bool, 4> quad_off_for{}, no_raise_for{};} degrade;
+                static double flip_wait_s = 0; // The flips' wait for the card in the current second (gpu_mirror.flip, below).
                 {
                     const unsigned user_wanted = live_flags::super_sampling.load();
                     if (user_wanted != degrade.last_wanted || !in_between) {
                         if (degrade.cap || degrade.quad_off) debug_log::event("Internal resolution back as chosen");
+                        const bool same = user_wanted == degrade.last_wanted;const auto cap_for = degrade.cap_for;const auto quad_off_for = degrade.quad_off_for;const auto no_raise_for = degrade.no_raise_for;
                         degrade = Degrade{};degrade.last_wanted = user_wanted;
+                        if (same) {degrade.cap_for = cap_for;degrade.quad_off_for = quad_off_for;degrade.no_raise_for = no_raise_for;} // Found for this resolution: kept for the session.
                     }
                     if (in_between && user_wanted && !(pacer && pacer->freeRun())) {
+                        // The target changed: its own resolution if found before in this session, else the last one's scaled.
+                        const unsigned target = std::clamp(live_flags::pictures_between.load(), 1u, 3u);
+                        if (target != degrade.target) {
+                            if (degrade.target) {degrade.cap_for[degrade.target] = degrade.cap ? degrade.cap : user_wanted;degrade.quad_off_for[degrade.target] = degrade.quad_off;}
+                            unsigned cap = degrade.cap_for[target];
+                            if (!cap && degrade.target) {
+                                const unsigned now_samples = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
+                                const unsigned scaled = now_samples * (degrade.target + 1) / (target + 1);
+                                cap = 1;while (cap * 2 <= scaled) cap *= 2;
+                                degrade.quad_off_for[target] = degrade.quad_off || target > degrade.target;
+                            }
+                            const unsigned before = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
+                            degrade.cap = cap && cap < user_wanted ? cap : 0;degrade.quad_off = degrade.quad_off_for[target];
+                            const unsigned after = degrade.cap ? degrade.cap : user_wanted;
+                            if (degrade.target && before != after) debug_log::event("Internal resolution for the frame rate target " + std::to_string(30 * (target + 1)) + ": " + std::to_string(before) + "x -> " + std::to_string(after) + "x");
+                            degrade.target = target;degrade.unfit = degrade.fit = degrade.raise_age = 0;degrade.cooldown = 60;
+                        }
                         if (degrade.cooldown) --degrade.cooldown;
-                        // Once a second: are the pictures really going out at 60? (what the display gets, not what was handed over)
-                        static auto window_at = std::chrono::steady_clock::now();static unsigned long long window_presented = 0;static unsigned window_drawn = 0;
+                        // Once a second: does the card keep up? (what the display gets, and the flips' wait for the card)
+                        static auto window_at = std::chrono::steady_clock::now();static unsigned long long window_presented = 0, window_handed = 0;static unsigned window_late = 0, window_drawn = 0;static std::uint64_t window_flip = 0;
+                        bool far_behind = false;
                         if (const double window_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - window_at).count(); window_s >= 1.0) {
-                            const unsigned long long presented = viewer.presentedCount();
-                            const double rate = presented >= window_presented ? double(presented - window_presented) / window_s : 0;
-                            const bool active = in_between->drawn >= window_drawn + 15;
-                            degrade.unfit = (!sixty_fps::keeping_up || (active && presented && rate < 0.87 * 30.0 * (live_flags::pictures_between.load() + 1))) ? degrade.unfit + 1 : 0;
-                            window_at = std::chrono::steady_clock::now();window_presented = presented;window_drawn = in_between->drawn;
+                            const unsigned long long presented = viewer.presentedCount(), handed = flip + in_between->shown.load();
+                            const double got = presented >= window_presented ? double(presented - window_presented) : 0, given = handed >= window_handed ? double(handed - window_handed) : 0;
+                            const double waited_ms = flip_wait_s * 1000 / double(std::max<std::uint64_t>(1, std::uint64_t(flip) - window_flip));
+                            const bool dropped = window_presented && given > 20 && got < 0.9 * given, late_now = in_between->late > window_late + 1;
+                            const bool card_bound = dropped || waited_ms > 4, active = in_between->drawn >= window_drawn + 15; // (Not a loading screen's or a menu's stalls.)
+                            // Not judged while a change settles (its own stalls: pipelines made again at the new resolution).
+                            degrade.unfit = !degrade.cooldown && active && card_bound && (dropped || late_now || !sixty_fps::keeping_up) ? degrade.unfit + 1 : 0;
+                            far_behind = dropped && got < 0.6 * given;
+                            if (active) degrade.fit = !degrade.cooldown && !card_bound && waited_ms < 1.5 && !late_now && sixty_fps::keeping_up ? degrade.fit + 1 : 0;
+                            if (degrade.raise_age && ++degrade.raise_age > 15) degrade.raise_age = 0; // The step up held.
+                            window_at = std::chrono::steady_clock::now();window_presented = presented;window_handed = handed;window_late = in_between->late;window_drawn = in_between->drawn;window_flip = flip;flip_wait_s = 0;
                         }
                         if (debug_log::enabled() && flip % 300 == 0)
-                            debug_log::event("60 fps battles: " + std::to_string(in_between->drawn) + " in-between pictures drawn, " + std::to_string(in_between->shown.load()) + " shown, " + std::to_string(in_between->late) + " late; keeping up: " + (sixty_fps::keeping_up ? "yes" : "no"));
+                            debug_log::event("In-between pictures: " + std::to_string(in_between->drawn) + " drawn first, " + std::to_string(in_between->extra_drawn) + " others, " + std::to_string(in_between->shown.load()) + " shown, " + std::to_string(in_between->late) + " late, " + std::to_string(in_between->extras_skipped) + " left out; " + std::to_string(in_between->picturesPerFrame()) + " a frame; keeping up: " + (sixty_fps::keeping_up ? "yes" : "no"));
                         bool memory_full = false;
                         if (flip % 30 == 0) {
                             const auto memory = video_memory::query();
                             memory_full = memory.known && memory.budget && memory.used > memory.budget / 100 * 93;
                         }
-                        if ((degrade.unfit >= 3 || memory_full) && !degrade.cooldown) {
+                        if ((degrade.unfit >= 2 || memory_full) && !degrade.cooldown) {
                             const unsigned now_samples = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
-                            const char* why = memory_full ? "the video memory is nearly full" : "the card cannot keep up with 60 fps";
+                            const char* why = memory_full ? "the video memory is nearly full" : "the card cannot keep up with the frame rate target";
                             if (!degrade.quad_off && user_wanted == 16 && now_samples == 16 && quad_scanout_now) {
                                 degrade.quad_off = true;
                                 debug_log::event(std::string("Internal resolution lowered by itself (") + why + "): the four-times picture off");
                             } else if (now_samples > 1) {
-                                degrade.cap = now_samples / 2;
+                                if (degrade.raise_age) degrade.no_raise_for[degrade.target] = true; // A step up that did not hold: not tried again.
+                                degrade.cap = std::max(1u, now_samples / (far_behind && now_samples >= 8 ? 4 : 2));
                                 debug_log::event(std::string("Internal resolution lowered by itself (") + why + "): " + std::to_string(now_samples) + "x -> " + std::to_string(degrade.cap) + "x");
                             } else if (memory_full) {
                                 debug_log::event("60 fps battles stopped: the video memory is nearly full and the resolution is at its lowest");
                                 stop_in_between(std::runtime_error("the video memory is nearly full"));
                             }
-                            degrade.cooldown = 150;degrade.unfit = 0; // Time to show whether it was enough.
+                            degrade.cooldown = 90;degrade.unfit = degrade.fit = degrade.raise_age = 0; // Time to show whether it was enough.
+                        } else if (degrade.cap && degrade.fit >= 30 && !degrade.cooldown && !degrade.no_raise_for[degrade.target]) {
+                            const unsigned up = degrade.cap * 2;
+                            debug_log::event("Internal resolution raised again (the card at ease): " + std::to_string(degrade.cap) + "x -> " + std::to_string(std::min(up, user_wanted)) + "x");
+                            degrade.cap = up >= user_wanted ? 0 : up;
+                            degrade.cooldown = 90;degrade.fit = 0;degrade.raise_age = 1;
                         }
                     }
                 }
                 if (in_between) try {if (exact_in_between) in_between_ready = in_between->wait();else in_between->keepPace();} catch (const std::exception& e) {stop_in_between(e);}
-                gpu_mirror.flip();
+                {const auto flip_begin = std::chrono::steady_clock::now();gpu_mirror.flip();flip_wait_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - flip_begin).count();}
                 if (in_between) gpu_mirror.keepState(flip % GpuGsBackend::kept_slots); // The state the next frame starts from, for its in-between picture.
                 // The next frame goes to the worker when this flip's own work is done (its picture shown):
                 // the presenter's frame context would otherwise wait for the worker.
@@ -1028,7 +1073,7 @@ int main(int argc, char** argv) {
                     }
                     if (flip % 120 == 0) {
                         const double wall = std::chrono::duration<double>(t2 - window_start).count();
-                        if (in_between) std::cerr << "In-between pictures at flip " << flip << ": drawn " << in_between->drawn << ", extra " << in_between->extra_drawn << ", shown " << in_between->shown.load() << ", late " << in_between->late << std::endl;
+                        if (in_between) std::cerr << "In-between pictures at flip " << flip << ": drawn " << in_between->drawn << ", extra " << in_between->extra_drawn << ", shown " << in_between->shown.load() << ", late " << in_between->late << ", left out " << in_between->extras_skipped << ", per frame " << in_between->picturesPerFrame() << std::endl;
                         {const auto vram = video_memory::query();if (vram.known) std::cerr << "VRAM " << (vram.used >> 20) << " of " << (vram.budget >> 20) << " MB at flip " << flip << std::endl;}
                         std::cerr << std::dec << "Viewer stats at flip " << flip << ": " << 120 / wall << " flips/s, " << (runtime.vblank_deliveries - window_fields) / wall
                             << " fields/s; per flip " << wall / 120 * 1000 << " ms (slowest " << slowest_s * 1000 << " ms, " << late << " over 20.9 ms), work " << (wall - ((pacer ? pacer->waited_seconds : 0) - waited_at_window)) / 120 * 1000 << " ms, of it scanout " << scanout_s / 120 * 1000 << " ms, show " << present_s / 120 * 1000
@@ -1038,7 +1083,7 @@ int main(int argc, char** argv) {
                     }
                 }
                 if (ahead && !low_lag_flip) pacer->wait(); // The field's deadline, before the game goes on (it reads its input after it).
-                // BT2_TEST_SET=<flip>:ss=<n>[,<flip>:ss=<n>...] (tool runs): changes the live settings at those flips, as the in-game menu does.
+                // BT2_TEST_SET=<flip>:ss=<n>|sixty=<0|1>|target=<30|60|90|120>[,...] (tool runs): changes the live settings at those flips, as the in-game menu does.
                 static const auto test_changes = [] {
                     std::vector<std::pair<unsigned, unsigned>> list;
                     if (const char* text = std::getenv("BT2_TEST_SET")) {
@@ -1048,12 +1093,16 @@ int main(int argc, char** argv) {
                             const auto item = rest.substr(at, end - at);const auto colon = item.find(':'), eq = item.find("ss=");
                             if (colon != std::string::npos && eq != std::string::npos) list.push_back({unsigned(std::stoul(item.substr(0, colon))), unsigned(std::stoul(item.substr(eq + 3)))});
                             else if (const auto sixty_at = item.find("sixty="); colon != std::string::npos && sixty_at != std::string::npos) list.push_back({unsigned(std::stoul(item.substr(0, colon))), 1000u + unsigned(std::stoul(item.substr(sixty_at + 6)))}); // 60 fps battles: sixty=0 or 1.
+                            else if (const auto target_at = item.find("target="); colon != std::string::npos && target_at != std::string::npos) list.push_back({unsigned(std::stoul(item.substr(0, colon))), 2000u + unsigned(std::stoul(item.substr(target_at + 7)))}); // The frame rate target: 30, 60, 90, 120.
                             at = end + 1;
                         }
                     }
                     return list;
                 }();
-                for (const auto& [at_flip, samples] : test_changes) if (flip == at_flip) {if (samples >= 1000) live_flags::sixty_fps = int(samples - 1000);else live_flags::super_sampling = samples;}
+                for (const auto& [at_flip, samples] : test_changes) if (flip == at_flip) {
+                    if (samples >= 2000) {const unsigned target = samples - 2000;live_flags::sixty_fps = target >= 60 ? 1 : 0;live_flags::pictures_between = std::max(1u, target / 30 - 1);} // As player_session.h applies it.
+                    else if (samples >= 1000) live_flags::sixty_fps = int(samples - 1000);else live_flags::super_sampling = samples;
+                }
                 // The internal resolution asked for while playing: applied here, after this flip's picture went out and before the next
                 // frame's commands (the renderers stand between two frames).
                 {
@@ -1072,13 +1121,19 @@ int main(int argc, char** argv) {
                         } catch (const std::exception& e) {std::cerr << "Internal resolution could not be changed: " << e.what() << std::endl;current_samples = wanted;}
                     }
                 }
-                // "60 fps battles" switched while playing: the second renderer starts (or ends) here, between two frames, as the
-                // internal resolution changes above. After the memory guard ended them, only the player's next switch starts them again.
+                // The frame rate target switched while playing: the second renderer starts (or ends) here, between two frames, as the
+                // internal resolution changes above. After they were ended by themselves (the memory guard, a processor that did not keep
+                // up), the player's next choice of a target above 30 starts them again: before 2026-12-05 only a switch through 30 did,
+                // and choosing 60, 90 or 120 left the game at 30 (the user's fight).
                 {
                     static int applied_sixty = std::getenv("BT2_SIXTY_FPS") ? 1 : 0;
+                    static unsigned applied_target = live_flags::pictures_between.load();
                     const int wanted_sixty = live_flags::sixty_fps.load();
+                    const unsigned wanted_target = live_flags::pictures_between.load();
+                    const bool chosen_again = wanted_sixty == 1 && wanted_target != applied_target && !in_between;
+                    applied_target = wanted_target;
                     const char* mode = std::getenv("BT2_SIXTY_FPS");
-                    if (wanted_sixty >= 0 && wanted_sixty != applied_sixty && !(mode && std::string_view(mode) != "1")) {
+                    if (wanted_sixty >= 0 && (wanted_sixty != applied_sixty || chosen_again) && !(mode && std::string_view(mode) != "1")) {
                         applied_sixty = wanted_sixty;
                         try {
                             if (wanted_sixty == 1 && !in_between && viewer_mode) {

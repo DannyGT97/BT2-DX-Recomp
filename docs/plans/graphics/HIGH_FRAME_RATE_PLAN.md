@@ -143,3 +143,14 @@ world. Order inside the work, each checked with the lab's pictures and counts (p
 - The automatic fall of the internal resolution now expects `0.87 x 30 x (n+1)` pictures a second.
 - Lab (internal resolution 2x, a fight, `tools/dx/lab.py --set frame_rate_target=<n>`): 60: 1 picture a frame, 90: 2, 120: 3, all shown, none late; the game's own
   fights unchanged (30 flips a second). Not yet seen by the user in play; the blends at 1/4 and 3/4 and the cuts with several pictures are to be watched there.
+
+### After the user's first try (2026-12-05)
+
+The user: changing the target took seconds to apply, and every target had drops of milliseconds to seconds in fights, more in the open
+world. Causes and changes ([December log](../../progress/2026-12.md)):
+- The automatic fall of the internal resolution stepped every 5 to 8 seconds and also when the pictures kept up. It now acts only when the
+  card is the limit (the flips' wait for it, pictures the presenter drops), steps after 2 seconds (two at once from 16x or 8x when far
+  behind), steps back up after 30 seconds at ease, and keeps the resolution found per target for the session.
+- A frame's other pictures (90, 120) that cannot be ready at their time are left out, so the next frame's first picture stays on time;
+  frames that leave them out often draw one picture fewer per frame for a while (`gs/gpu/pictures_per_frame.h`).
+- Left as it is: a change of the internal resolution still stalls once (pipelines made again at the new size, 50 to 400 ms).
