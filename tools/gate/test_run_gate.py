@@ -25,5 +25,8 @@ class GateTests(unittest.TestCase):
                        {'vu1_verified_runs':6},{'distinct_ee_entered':battle_run.ENTERED_AT_LEAST-1},
                        {'ee_interpreted_instructions':5,'ee_interpreted_entries':[{'entry':0x1000}]}):
             self.assertEqual(len(battle_run.judge(dict(good,**change))),1,change)
+        dx=dict(good,modified_disc=1,**battle_run.BASELINE_DX)
+        self.assertEqual(battle_run.judge(dx),[]) # The DX disc against its own baseline.
+        self.assertEqual(len(battle_run.judge(dict(good,modified_disc=1))),3) # Not against the retail one.
         self.assertTrue((Path(battle_run.__file__).with_name('pad-fight.txt')).is_file())
 if __name__=='__main__':unittest.main()

@@ -153,4 +153,6 @@ world. Causes and changes ([December log](../../progress/2026-12.md)):
   behind), steps back up after 30 seconds at ease, and keeps the resolution found per target for the session.
 - A frame's other pictures (90, 120) that cannot be ready at their time are left out, so the next frame's first picture stays on time;
   frames that leave them out often draw one picture fewer per frame for a while (`gs/gpu/pictures_per_frame.h`).
+- The resolution found for each target is kept between sessions (`user/auto-resolution`), so the first fight of a session starts at it
+  (before, it stepped down from the chosen one in the fight's first seconds, the user's "bajón" at "FIGHT!").
 - Left as it is: a change of the internal resolution still stalls once (pipelines made again at the new size, 50 to 400 ms).

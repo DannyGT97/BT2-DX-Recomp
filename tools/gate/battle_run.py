@@ -30,6 +30,14 @@ FRAMES = 5100
 # matched PCSX2's exactly, step 6): the strip program's clipper pushes clipped triangles out from their true centre
 # (was 3b1d549c9add3d06, 724706804; the start count unchanged).
 BASELINE = {'vu1_kick_hash': 'aeff76be1011da3b', 'vu1_instructions': 724712690, 'vu1_runs': 2140194}
+# The modified (DX V1.04) disc: other fighters' data and stage, so other VU1 work (the report's modified_disc). Recorded
+# 2026-12-05 in the DX checkout, which has no retail disc image; the same in four runs.
+BASELINE_DX = {'vu1_kick_hash': '7cfda5fce05d53ae', 'vu1_instructions': 830807647, 'vu1_runs': 2410028}
+
+
+def baseline(report):
+    """The baseline of the disc the run played."""
+    return BASELINE_DX if report.get('modified_disc') else BASELINE
 ENTERED_AT_LEAST = 3700 # 3,731 at the baseline; the exact count moves when the map splits functions.
 
 
@@ -38,7 +46,7 @@ def judge(report):
     problems = []
     if not report.get('frame_budget_reached') or report.get('gs_display_flips') != FRAMES:
         problems.append(f"stopped at frame {report.get('gs_display_flips')} of {FRAMES} ({report.get('status')}; pc {report.get('pc', 0):#x}, target {report.get('target', 0):#x})")
-    for key, expected in BASELINE.items():
+    for key, expected in baseline(report).items():
         if report.get(key) != expected:
             problems.append(f'{key} is {report.get(key)}, baseline {expected}')
     if report.get('vu1_native_runs') and report.get('vu1_verified_runs') != report.get('vu1_native_runs'):

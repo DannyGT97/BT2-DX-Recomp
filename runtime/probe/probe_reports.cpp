@@ -1,6 +1,7 @@
 #include "probe_state.h"
 #include "game_starter.h"
 #include "ee/ee_runtime.h"
+#include "ee/guest_image.h"
 #include "ee/ps2_runtime_macros.h"
 #include <algorithm>
 #include <fstream>
@@ -73,6 +74,7 @@ void writeRuntimeBoundaryReport(EeRuntime& runtime,R5900Context& context,const P
         << interpreterReport(runtime)
         << ",\"sound_tick_boundaries\":" << runtime.sound_tick_boundaries << ",\"timer1_starts\":" << runtime.timer1_starts << ",\"frame_budget_reached\":" << (runtime.frame_budget_reached?1:0) << ",\"timer1_counting\":" << (runtime.timer1.counting()?1:0) << ",\"timer1_mode\":" << runtime.timer1.mode() << ",\"timer1_polls\":" << runtime.timer1_polls
         << ",\"frame_gif_starts\":" << runtime.gif_channel.starts << ",\"frame_gif_chain_starts\":" << runtime.gif_channel.chain_starts << ",\"frame_gif_bytes\":" << runtime.gif_channel.bytes << ",\"frame_syncs\":" << runtime.frame_syncs
+        << ",\"modified_disc\":" << (discIsModified() ? 1 : 0) // The DX disc: the gate's battle run has a baseline for each disc.
         << ",\"vif1_unpacks\":" << runtime.vif1.unpacks << ",\"vif1_programs\":" << runtime.vif1.programs << ",\"vu1_runs\":" << runtime.vif1.vu.runs
         << ",\"vu1_instructions\":" << runtime.vif1.vu.instructions << ",\"vu1_native_runs\":" << runtime.vif1.vu.native_runs << ",\"vu1_hand_written_runs\":" << runtime.vif1.vu.hand_written_runs << ",\"vu1_verified_runs\":" << runtime.vif1.vu.verified_runs << ",\"vu1_kicks\":" << runtime.vif1.vu.kicks << ",\"vu1_kick_hash\":\"" << std::hex << runtime.vif1.vu.kick_hash << std::dec << "\""
         << ",\"vu1_early_q_reads\":" << runtime.vif1.vu.early_q_reads << ",\"vu1_early_clip_reads\":" << runtime.vif1.vu.early_clip_reads

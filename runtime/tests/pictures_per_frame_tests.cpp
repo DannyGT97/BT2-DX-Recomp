@@ -1,5 +1,7 @@
 #include "gs/gpu/pictures_per_frame.h"
+#include "host/resolution_memory.h"
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 
 // The frame rate target as the processor allows (gs/gpu/pictures_per_frame.h).
@@ -52,6 +54,19 @@ int main() {
         check(pace.perFrame(3)<3,"lowered");
         pace.frameDone(2,2,false);pace.frameDone(3,2,false);
         check(pace.perFrame(3)==3,"the target chosen again: in full");
+    }
+    {
+        // The resolution each target settled at, kept between sessions per chosen sample count (host/resolution_memory.h).
+        const auto file=std::filesystem::temp_directory_path()/"bt2-auto-resolution-test";std::filesystem::remove(file);
+        check(resolution_memory::load(file,16)==std::array<unsigned,4>{},"no file: nothing known");
+        resolution_memory::save(file,16,{0,4,2,1});resolution_memory::save(file,8,{0,8,0,2});
+        check(resolution_memory::load(file,16)==std::array<unsigned,4>{0,4,2,1},"16x: 4x at 60, 2x at 90, 1x at 120");
+        check(resolution_memory::load(file,8)==std::array<unsigned,4>{0,8,0,2},"8x kept beside it");
+        resolution_memory::save(file,16,{0,8,0,0});
+        check(resolution_memory::load(file,16)==std::array<unsigned,4>{0,8,0,0} && resolution_memory::load(file,8)[3]==2,"16x replaced, 8x untouched");
+        {std::ofstream(file,std::ios::app)<<"16 3 32\nnonsense\n16 9 2\n";}
+        check(resolution_memory::load(file,16)==std::array<unsigned,4>{0,8,0,0},"lines out of range are ignored");
+        std::filesystem::remove(file);
     }
     std::cout<<"Pictures per frame checks passed\n";
     return 0;

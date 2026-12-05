@@ -450,16 +450,6 @@ int main() {
         const auto frame=host.picture(1280,720,2.0,&game);
         const auto p=frame.bgra[std::size_t(360)*1280+(1280-720*640/448)/2+10];
         check(((p>>16)&255)+((p>>8)&255)>20,"the game's picture shows behind the settings");
-        {
-            const auto side=host.sidePicture(700,900);
-            check(side.width==700 && side.height==900 && side.bgra.size()==700u*900u,"the side panel has the size asked");
-            check((side.bgra[450*700+350]>>24)==0 || true,"side panel drawn");
-            if(const char* folder=std::getenv("BT2_MENU_PICTURES")) {
-                std::ofstream out(fs::path(folder)/"side.ppm",std::ios::binary);
-                out<<"P6\n"<<side.width<<" "<<side.height<<"\n255\n";
-                for(const auto px:side.bgra) {const char rgb[3]={char((px>>16)&255),char((px>>8)&255),char(px&255)};out.write(rgb,3);}
-            }
-        }
         if(const char* folder=std::getenv("BT2_MENU_PICTURES")) {
             for(unsigned tab=0;tab<12;++tab) {
                 const auto f=host.picture(1280,720,2.0,&game);

@@ -72,17 +72,6 @@ public:
             if(!pause_test_picture_.empty() && drawn.width)writePpm(pause_test_picture_,drawn);
             std::fprintf(stderr,"Pause test: menu shown at field %u over a picture of %u x %u\n",fields_,picture_.width,picture_.height);
         }
-        if(live_) { // The in-game menu beside the game: the game goes on, its pads are the menu's meanwhile.
-            // The combination that opened it (Start + Select held, or the PS button) closes it again.
-            if(trigger_.update(assignPlayers(input_.gamepads()).one,false,settings.overlay_start_select))live_->close();
-            if(!live_->step()) {
-                const auto result=live_->result;live_.reset();
-                debug_log::event("The in-game menu closed");
-                if(result!=OverlayResult::Resume)leave(result==OverlayResult::Launcher?launcher_exit_code:result==OverlayResult::Title?title_exit_code:0);
-                trigger_.swallow();swallow_=true;
-            }
-            return {};
-        }
         const bool focused=window_.focused();
         if(!focused && !online) {fast_switch_.stop();setFast(false);return {};}
         const auto players=assignPlayers(input_.gamepads());
@@ -101,8 +90,13 @@ public:
         if(overlay_asked || trigger_.update(pad,focused && HostInput::keyDown(VK_ESCAPE),settings.overlay_start_select)) {
             if(online) {openOnlineMenu();return {};}
             setFast(false);
-            live_=std::make_unique<OverlayMenu>(settings,path_,window_,input_,[this]{apply();});
+            // The in-game menu over the game's picture, the whole screen (the user, 2026-12-05): the game stands still meanwhile.
             debug_log::event(overlay_asked?"The in-game menu opened from the pause menu":"The in-game menu opened");
+            takePicture();
+            const auto result=runOverlay(settings,path_,window_,input_,picture_,[this]{apply();});
+            debug_log::event("The in-game menu closed");
+            if(result!=OverlayResult::Resume)leave(result==OverlayResult::Launcher?launcher_exit_code:result==OverlayResult::Title?title_exit_code:0);
+            trigger_.swallow();swallow_=true;
             return {};
         }
         const bool fast_button=settings.fast_forward_button<GamepadState::Count && pad.connected && pad.held(GamepadState::Button(settings.fast_forward_button));
@@ -180,7 +174,6 @@ private:
     unsigned pause_test_field_=0,pause_test_ms_=0,fields_=0;std::string pause_test_picture_;
     std::string frame_rate_,online_status_;
     std::string statusLine() const {return frame_rate_.empty() || online_status_.empty()?frame_rate_+online_status_:frame_rate_+"   "+online_status_;}
-    std::unique_ptr<OverlayMenu> live_; // The in-game menu while it is open.
     std::string settings_text_; // The settings as of the last apply(), for the debug log.
     DisplayFrame picture_;unsigned pictures_=0;std::chrono::steady_clock::time_point window_start_=std::chrono::steady_clock::now();
 

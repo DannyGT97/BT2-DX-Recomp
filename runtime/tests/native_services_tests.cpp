@@ -118,8 +118,28 @@ int main() {
             slow.dataWritten(1,0x150740,0x2000,1);
             const unsigned halves[]={0x400,0x200,0x400,0x200};
             for(const auto bytes:halves) {slow.field();const auto m=slow.played(1);require(m.size()==1 && m[0].bytes==bytes,"24 kHz blocks");}
-            bool odd=false;try{slow.rate(9,44100);}catch(const std::runtime_error&){odd=true;}
-            require(odd,"unmodelled rate refused");
+            bool high=false;try{slow.rate(9,96000);}catch(const std::runtime_error&){high=true;}
+            bool none=false;try{slow.rate(9,0);}catch(const std::runtime_error&){none=true;}
+            require(high && none,"a rate above 48 kHz, or none, refused");
+        }
+        {
+            // The DX disc's 32 kHz streams: a block is not a whole number of bytes (0x400 x 2/3); each field plays whole 16-bit samples and
+            // carries the rest, so over the same fields a 32 kHz player plays two thirds of a 48 kHz one's bytes, less than a sample short.
+            CriAudioFlow dx,full;
+            for(auto* flow:{&dx,&full}) {flow->sourceCreated(1,0x11,0x365900);flow->playerCreated(9,0x11,0x12);}
+            std::vector<std::uint8_t> setup(cri_stream_size);const std::uint32_t records[8]={4,9,32000,0xFFFFFFF1u,2,9,1,0};
+            const std::uint32_t two=2;std::memcpy(setup.data(),&two,4);std::memcpy(setup.data()+0x10,records,32);
+            consumeCriStreamCommands(setup,&dx,0);
+            std::vector<std::uint8_t> play(cri_stream_size);const std::uint32_t start[4]={2,9,1,0};const std::uint32_t one=1; // The 48 kHz one: only "play".
+            std::memcpy(play.data(),&one,4);std::memcpy(play.data()+0x10,start,16);consumeCriStreamCommands(play,&full,0);
+            for(auto* flow:{&dx,&full})flow->dataWritten(1,0x150740,0x8000,1);
+            std::uint32_t total=0,reference=0;bool even=true;
+            for(unsigned field=0;field<12;++field) {
+                dx.field();full.field();
+                for(const auto& m:dx.played(1)) {total+=m.bytes;even=even && m.bytes%2==0;}
+                for(const auto& m:full.played(1))reference+=m.bytes;
+            }
+            require(reference>0 && even && total<=reference*2/3 && total+2>reference*2/3,"32 kHz: whole samples each field, the rest carried");
         }
         // Writes that are not contiguous (the ring wraps) are reported as separate stretches.
         CriAudioFlow wrap;wrap.sourceCreated(1,0x11,0x100);wrap.sourceCreated(2,0x12,0x200);wrap.playerCreated(9,0x11,0x12);
@@ -213,9 +233,11 @@ int main() {
             AudioMixer sum;sum.push(1,101,0,false,48000,loud);sum.push(2,101,0,false,48000,loud);
             AudioMixer three;for(unsigned key=1;key<=3;++key)three.push(key,255,0,false,48000,loud);
             require(sum.field()[512*2]==2*(30000*101>>8) && three.field()[512*2]==0x7FFF,"voices add and the streams saturate at 0x7FFF");
-            bool refused=false;try{sum.push(3,255,0,false,44100,loud);}catch(const std::runtime_error&){refused=true;}
+            // Any rate up to 48 kHz is resampled (the DX disc's 32 kHz streams); above it, or a gain above unity, is refused.
+            bool refused=false;try{sum.push(3,255,0,false,96000,loud);}catch(const std::runtime_error&){refused=true;}
             bool gain=false;try{sum.push(3,256,0,false,48000,loud);}catch(const std::runtime_error&){gain=true;}
-            require(refused && gain,"a rate that does not divide 48 kHz and a gain above unity are refused");
+            bool odd_rate=true;try{AudioMixer any;any.push(4,255,0,false,44100,loud);}catch(const std::runtime_error&){odd_rate=false;}
+            require(refused && gain && odd_rate,"a rate above 48 kHz and a gain above unity are refused; 44.1 kHz is taken");
             sum.drop(1);
             // Further sources are added after the streams' clamp, before the output's.
             AudioMixer plus;plus.push(1,255,0,false,48000,loud);plus.push(2,255,0,false,48000,loud);

@@ -3,6 +3,7 @@
 #include "gs/gpu/in_between_frames.h"
 #endif
 #ifdef _WIN32
+#include "host/resolution_memory.h"
 #include "host/viewer_window.h"
 #endif
 #include "gs/textures/gs_texture_names.h"
@@ -800,24 +801,37 @@ int main(int argc, char** argv) {
                 //   in the lab, where 4x keeps up), and two steps at once from 16x or 8x when far behind.
                 // - After 30 seconds of pictures with the card at ease (the flips' wait under 1.5 ms) one step back up is tried; when the card falls
                 //   behind again within 15 seconds the target keeps the lower one for the session.
-                // - The resolution found for each target is kept for the session: choosing a target again takes it at once; a target not tried yet
+                // - The resolution found for each target is kept (for the session and in a file for the next ones): choosing a target again takes it at once; a target not tried yet
                 //   starts from the last one's resolution scaled by the pictures a step (the card's work is about pictures x samples).
                 static bool quad_scanout_now = false; // Whether the four-times scanout is in use (set below, at every flip).
                 static struct Degrade {unsigned cap = 0, last_wanted = 0, unfit = 0, cooldown = 0, target = 0, fit = 0, raise_age = 0;bool quad_off = false;std::array<unsigned, 4> cap_for{};std::array<bool, 4> quad_off_for{}, no_raise_for{};} degrade;
                 static double flip_wait_s = 0; // The flips' wait for the card in the current second (gpu_mirror.flip, below).
+                // The resolution found for each target is also kept between sessions (host/resolution_memory.h): user/auto-resolution in a
+                // player's session, BT2_AUTO_RESOLUTION_FILE in tool runs.
+                static const std::filesystem::path memory_file = [] {
+                    if (const char* file = std::getenv("BT2_AUTO_RESOLUTION_FILE")) return std::filesystem::path(file);
+                    if (const char* settings = std::getenv("BT2_PLAYER_SETTINGS")) return std::filesystem::path(settings).parent_path() / "auto-resolution";
+                    return std::filesystem::path();
+                }();
                 {
                     const unsigned user_wanted = live_flags::super_sampling.load();
+                    const auto remember = [user_wanted] {
+                        if (!degrade.target) return;
+                        degrade.cap_for[degrade.target] = degrade.cap ? std::min(degrade.cap, user_wanted) : user_wanted;
+                        if (!memory_file.empty()) resolution_memory::save(memory_file, user_wanted, degrade.cap_for);
+                    };
                     if (user_wanted != degrade.last_wanted || !in_between) {
                         if (degrade.cap || degrade.quad_off) debug_log::event("Internal resolution back as chosen");
                         const bool same = user_wanted == degrade.last_wanted;const auto cap_for = degrade.cap_for;const auto quad_off_for = degrade.quad_off_for;const auto no_raise_for = degrade.no_raise_for;
                         degrade = Degrade{};degrade.last_wanted = user_wanted;
                         if (same) {degrade.cap_for = cap_for;degrade.quad_off_for = quad_off_for;degrade.no_raise_for = no_raise_for;} // Found for this resolution: kept for the session.
+                        else if (!memory_file.empty() && user_wanted) degrade.cap_for = resolution_memory::load(memory_file, user_wanted); // And from earlier sessions.
                     }
                     if (in_between && user_wanted && !(pacer && pacer->freeRun())) {
                         // The target changed: its own resolution if found before in this session, else the last one's scaled.
                         const unsigned target = std::clamp(live_flags::pictures_between.load(), 1u, 3u);
                         if (target != degrade.target) {
-                            if (degrade.target) {degrade.cap_for[degrade.target] = degrade.cap ? degrade.cap : user_wanted;degrade.quad_off_for[degrade.target] = degrade.quad_off;}
+                            if (degrade.target) {remember();degrade.quad_off_for[degrade.target] = degrade.quad_off;}
                             unsigned cap = degrade.cap_for[target];
                             if (!cap && degrade.target) {
                                 const unsigned now_samples = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
@@ -828,7 +842,7 @@ int main(int argc, char** argv) {
                             const unsigned before = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
                             degrade.cap = cap && cap < user_wanted ? cap : 0;degrade.quad_off = degrade.quad_off_for[target];
                             const unsigned after = degrade.cap ? degrade.cap : user_wanted;
-                            if (degrade.target && before != after) debug_log::event("Internal resolution for the frame rate target " + std::to_string(30 * (target + 1)) + ": " + std::to_string(before) + "x -> " + std::to_string(after) + "x");
+                            if (before != after) debug_log::event("Internal resolution for the frame rate target " + std::to_string(30 * (target + 1)) + ": " + std::to_string(before) + "x -> " + std::to_string(after) + "x");
                             degrade.target = target;degrade.unfit = degrade.fit = degrade.raise_age = 0;degrade.cooldown = 60;
                         }
                         if (degrade.cooldown) --degrade.cooldown;
@@ -870,11 +884,13 @@ int main(int argc, char** argv) {
                                 stop_in_between(std::runtime_error("the video memory is nearly full"));
                             }
                             degrade.cooldown = 90;degrade.unfit = degrade.fit = degrade.raise_age = 0; // Time to show whether it was enough.
+                            remember();
                         } else if (degrade.cap && degrade.fit >= 30 && !degrade.cooldown && !degrade.no_raise_for[degrade.target]) {
                             const unsigned up = degrade.cap * 2;
                             debug_log::event("Internal resolution raised again (the card at ease): " + std::to_string(degrade.cap) + "x -> " + std::to_string(std::min(up, user_wanted)) + "x");
                             degrade.cap = up >= user_wanted ? 0 : up;
                             degrade.cooldown = 90;degrade.fit = 0;degrade.raise_age = 1;
+                            remember();
                         }
                     }
                 }

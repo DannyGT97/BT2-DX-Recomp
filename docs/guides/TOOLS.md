@@ -83,6 +83,9 @@ test suites, the Debug test runs of the game with their comparisons with the ori
 scripted fight whose result must equal its recorded one, `tools/gate/battle_run.py`). The steps run side by side. It
 exits with an error code when a step fails; `--skip-build` uses the current build. A few comparisons need their own
 captured input or a stop at an earlier point; they are listed in `NOT_IN_GATE` in the script and are run by hand.
+The comparisons read PCSX2's captures of the retail disc (`work/pcsx2-capture`): without them, or with the modified
+(DX) disc, the gate skips them and says so in its last line. The battle run has a baseline for each disc (the run's
+report says which disc it played, `modified_disc`). The Python audio suite needs `scipy`.
 
 ```powershell
 python tools/gate/run_gate.py --disc rom/BT2-USA.iso

@@ -30,6 +30,17 @@ def verifier_command(name,report,disc):
 def full_run_verifiers():
     names=sorted(p.stem[len('verify_'):] for p in (ROOT/'tools/capture_ee').glob('verify_*.py'))
     return [n for n in names if n not in phase_only() and n not in NOT_IN_GATE]
+CAPTURES=ROOT/'work/pcsx2-capture'
+def comparisons_apply(native_report):
+    """Why the comparisons with PCSX2 cannot run here (None when they can): they read captures PCSX2 took with the retail disc
+    (work/pcsx2-capture, kept out of the repository), so a checkout without them, or a run of the modified (DX) disc, has nothing
+    to compare against. Said by the gate, never counted as passed."""
+    import json
+    if not CAPTURES.is_dir():return 'no PCSX2 captures in work/pcsx2-capture'
+    try:
+        if json.loads(native_report.read_text(encoding='utf-8')).get('modified_disc'):return 'the disc is the modified (DX) one; the captures are of the retail disc'
+    except (OSError,ValueError):pass
+    return None
 def run(label,cmd,env=None):
     start=time.monotonic();r=subprocess.run(cmd,cwd=ROOT,env=env,capture_output=True,text=True,errors='replace')
     return label,r.returncode==0,time.monotonic()-start,(r.stdout+r.stderr).strip()
@@ -38,7 +49,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--disc',type=Path,required=True)
     p.add_argument('--jobs',type=int,default=os.cpu_count() or 4);p.add_argument('--skip-build',action='store_true');a=p.parse_args()
     disc=a.disc.resolve();temp=ROOT/'work/test-temp';temp.mkdir(parents=True,exist_ok=True)
-    env=dict(os.environ,TEMP=str(temp),TMP=str(temp));failed=[];began=time.monotonic()
+    env=dict(os.environ,TEMP=str(temp),TMP=str(temp));failed=[];began=time.monotonic();skipped=None
     def report(results,verbose=True):
         for label,ok,seconds,text in results:
             if not ok:failed.append(label)
@@ -65,11 +76,13 @@ def main():
         native=WORK/'entry-stop.json'
         checks=[(f'compare: {n}',verifier_command(n,native,disc),env) for n in full_run_verifiers()]
         checks+=[(f'compare at {ph}: {n}',verifier_command(n,WORK/f'phase-{ph}/entry-stop.json',disc),env) for ph,names in PHASES.items() for n in names]
-        results=list(pool.map(lambda s:run(*s),checks));report(results,verbose=False)
-        print(f'{sum(ok for _,ok,_,_ in results)}/{len(results)} comparisons pass')
+        if (why:=comparisons_apply(native)):skipped=why;print(f'SKIP {len(checks)} comparisons with PCSX2: {why}',flush=True)
+        else:
+            results=list(pool.map(lambda s:run(*s),checks));report(results,verbose=False)
+            print(f'{sum(ok for _,ok,_,_ in results)}/{len(results)} comparisons pass')
     # Quick start: a save created on an empty card, Continue with it as by hand, the card left alone (Release, about 15 s
     # alone). After the rest, alone: its six runs beside the timing tests (frame pacer, lockstep) made those miss.
     report([run('quick start (Release)',[sys.executable,str(ROOT/'tools/ps2recomp/quick_start_check.py'),'--disc',str(disc)],env)])
-    print(f"{'GATE FAILED: '+', '.join(failed) if failed else 'GATE PASSED'} ({time.monotonic()-began:.0f} s)")
+    print(f"{'GATE FAILED: '+', '.join(failed) if failed else 'GATE PASSED'}{' without the comparisons with PCSX2 ('+skipped+')' if skipped else ''} ({time.monotonic()-began:.0f} s)")
     sys.exit(1 if failed else 0)
 if __name__=='__main__':main()

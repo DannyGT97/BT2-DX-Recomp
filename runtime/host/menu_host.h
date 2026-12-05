@@ -81,14 +81,14 @@ public:
         return !window_.closed();
     }
 
-    // The menu's input and clock for one step (what `run` does each round before it draws), for a menu that runs beside the game
-    // (host/overlay.h, OverlayMenu): the presses of this moment go to the menu, the typing and key capture are served.
+    // The menu's input for one step (what `run` does each round before it draws): the presses of this moment go to the menu, the
+    // typing and key capture are served.
     void inputStep() {
         if(window_.focused() || !window_.opened()) {
             if(capture_)captureStep();
             else if(typing_.done)typeStep();
             else {
-                for(const MenuKey key:steps_.step(held(),now_)) {menu.press(key);++presses_;}
+                for(const MenuKey key:steps_.step(held(),now_))menu.press(key);
                 const bool copy_down=HostInput::keyDown(VK_CONTROL) && HostInput::keyDown('C');
                 if(copy_down && !copy_held_ && on_copy)on_copy();
                 copy_held_=copy_down;
@@ -103,17 +103,6 @@ public:
             if(later_) {const auto action=std::move(later_);later_=nullptr;action();}
         }
     }
-    unsigned presses() const {return presses_;} // The presses the menu took, for a caller that draws only when something changed.
-    // Starts the clock of a menu that runs beside the game: whatever is held now is not a press.
-    void beginBeside() {live_start_=std::chrono::steady_clock::now();now_=0;steps_.swallow(held(),now_);finished=false;}
-    // One step of it (the game's field): true while the menu is open.
-    bool stepBeside() {
-        now_=std::uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-live_start_).count());
-        inputStep();
-        return !finished && !menu.empty();
-    }
-    // The menu as a panel of `width` x `height` pixels (the game shows around it).
-    DisplayFrame sidePicture(unsigned width,unsigned height) {return renderer_.side(menu.screen(),width,height,double(now_)/1000.0,prompt_);}
 
     static std::string keyName(unsigned key) {
         if(!key)return "none";
@@ -148,9 +137,7 @@ private:
     std::function<void(Captured)> capture_;std::string prompt_;
     struct Typing {std::string prompt,text,allowed;std::size_t length=0;std::function<void(std::string)> done;} typing_;
     std::function<void()> tick_;unsigned tick_ms_=0;std::uint64_t next_tick_=0;
-    unsigned presses_=0;
     std::array<bool,256> keys_{};std::uint32_t buttons_=0;std::uint64_t now_=0;bool copy_held_=false,paste_held_=false;
-    std::chrono::steady_clock::time_point live_start_=std::chrono::steady_clock::now();
 
     unsigned held() {
         unsigned mask=menuButtons(input_.gamepad());

@@ -264,7 +264,6 @@ private:
     // The background of an in-game screen: the game's picture (kept in its shape and centred, a little darker, black bars
     // around it) when the menu was opened over a game, else the dark haze `haze`.
     const DisplayFrame* game_=nullptr;
-    bool side_=false;
     void background(int haze) {
         const int w=int(width_),h=int(height_);
         const DisplayFrame* backdrop=game_;
@@ -284,31 +283,20 @@ private:
     }
 
 
-public:
-    // The in-game menu as a panel of its own (the game runs and shows around it, see host/overlay.h): the screen drawn into
-    // `width` x `height` pixels, opaque, the same look as the settings window. A screen with tabs shows its tab bar.
-    DisplayFrame side(const MenuScreen& screen,unsigned width,unsigned height,double seconds,const std::string& prompt={}) {
-        prepare(width,height);
-        side_=true;
-        auto frame=tabbed(screen,seconds,prompt,nullptr);
-        side_=false;
-        return frame;
-    }
-private:
-    // A window with tabs (MenuScreen::tabs), after the BT4 recomp's settings: the game's picture stays visible behind a
-    // translucent panel; the tab bar (the open tab white-blue, a locked one dark with a padlock), then the open tab's lines:
+    // A window with tabs (MenuScreen::tabs), after the BT4 recomp's settings: the whole screen, the game's picture visible behind a
+    // translucent panel with rounded corners; the tab bar (the open tab white-blue, a locked one dark with a padlock), then the open tab's lines:
     // a check box for an on/off setting, a slider for a number, a drop-down for a choice.
     DisplayFrame tabbed(const MenuScreen& screen,double seconds,const std::string& prompt,const DisplayFrame* backdrop) {
         const int w=int(width_),h=int(height_);
         game_=backdrop;
-        // The game's own pause box (the user, 2026-12-05): a navy panel, darker toward the bottom, with a white-blue edge; the chosen
-        // things in its brighter blue.
-        constexpr std::uint32_t navy=0x000B1978u,navy_top=0x00122283u,navy_low=0x0006106Au,edge=0x00CBD4FFu,bright=0x003E71EDu,control=0x001A2A8Cu,locked_tab=0x000A1250u;
-        if(side_)std::fill(bits_,bits_+std::size_t(w)*h,0x00040A3Cu);else background(0);
+        // The game's own pause box (the user, 2026-12-05): a navy panel, darker toward the bottom, translucent over the game, with a
+        // rounded white edge and a blue line outside it; the chosen things in its brighter blue. It fills the screen but for a margin.
+        constexpr std::uint32_t navy=0x000B1978u,navy_low=0x0006106Au,edge=0x00CBD4FFu,bright=0x003E71EDu,control=0x001A2A8Cu,locked_tab=0x000A1250u;
+        background(0);
         SetBkMode(dc_,TRANSPARENT);
-        const int unit=side_?std::max(h/23,12):h/24,pad=unit*2/3;
+        const int unit=std::max(h/24,12),pad=unit*2/3;
         const bool has_tabs=!screen.tabs.empty();
-        const int left=side_?0:w*9/100,right=side_?w:w*91/100,top=side_?0:h*7/100,bottom=side_?h:h*91/100;
+        const int margin=unit*2/3,left=margin,right=w-margin,top=margin,bottom=h-margin;
         const auto rect=[&](int x0,int y0,int x1,int y1,std::uint32_t colour,double alpha) {
             blendConvex({double(x0),double(y0),double(x1),double(y0),double(x1),double(y1),double(x0),double(y1)},4,colour,alpha);
         };
@@ -319,30 +307,29 @@ private:
         const auto triangle=[&](double x0,double y0,double x1,double y1,double x2,double y2,std::uint32_t colour,double alpha) {
             blendConvex({x0,y0,x1,y1,x2,y2,x2,y2},3,colour,alpha);
         };
-        rect(left,top,right,bottom,navy,side_?1.0:0.88);
-        for(int band=0;band<8;++band) // Darker toward the bottom, as the game's box.
-            rect(left,top+(bottom-top)*(3+band)/11,right,top+(bottom-top)*(4+band)/11,navy_low,(side_?0.6:0.5)*(band+1)/8.0);
-        rect(left,top,right,top+2,edge,0.95);
-        if(!side_) {rect(left,bottom-2,right,bottom,edge,0.95);rect(left,top,left+2,bottom,edge,0.95);rect(right-2,top,right,bottom,edge,0.95);}
-        if(side_) { // A side panel: an edge toward the game (the right one: the panel is at the left, the preview at the right) and a lighter band along the top.
-            rect(right-3,top,right,bottom,edge,0.95);rect(right-6,top,right-3,bottom,bright,0.8);
-            rect(left,top+2,right-6,top+unit*2+unit/3+unit*3/2+unit/2,navy_top,1.0);
+        {
+            const double radius=unit*1.1,line=std::max(unit/5,3);
+            // Translucent navy (the game shows through), darker toward the bottom; then the edge: the blue line outside, the white one.
+            roundedBox(left,top,right,bottom,radius,0,[&](int,int y){const double f=std::clamp(double(y-top)/double(bottom-top),0.0,1.0);return std::pair<std::uint32_t,double>(f<0.3?navy:navy_low,0.62+0.12*std::max(0.0,(f-0.3)/0.7));});
+            roundedBox(left-line*0.6,top-line*0.6,right+line*0.6,bottom+line*0.6,radius+line*0.6,line*0.7,[&](int,int){return std::pair<std::uint32_t,double>(bright,0.9);});
+            roundedBox(left,top,right,bottom,radius,line,[&](int,int){return std::pair<std::uint32_t,double>(0x00F7FFFFu,0.97);});
+            roundedBox(left+line,top+line,right-line,bottom-line,radius-line,2,[&](int,int){return std::pair<std::uint32_t,double>(edge,0.5);});
         }
         textCentred(screen.title,(left+right)/2,top+unit/3,title_,RGB(244,244,248));
-        if(!side_) {stroke(right-pad*2,top+unit/2,right-pad,top+unit*3/2,2,0x00D8DCE8u,0.9);stroke(right-pad,top+unit/2,right-pad*2,top+unit*3/2,2,0x00D8DCE8u,0.9);}
+        stroke(right-pad*2-unit/3,top+unit/2+unit/6,right-pad-unit/3,top+unit*3/2+unit/6,2,0x00D8DCE8u,0.9);stroke(right-pad-unit/3,top+unit/2+unit/6,right-pad*2-unit/3,top+unit*3/2+unit/6,2,0x00D8DCE8u,0.9);
         // The tab bar: one font size for all tabs, small enough for them to fit.
         const int bar=right-left-2*pad,tab_y=top+unit*2+unit/3,tab_h=has_tabs?unit*3/2:0;
         int tab_size=unit*8/10;HFONT tab_font=listFont(tab_size);int total=0;
         for(;has_tabs;) {
             tab_font=listFont(tab_size);total=0;
             for(const auto& t:screen.tabs)total+=extent(t.name,tab_font)+unit*2/3+(t.locked?unit*4/5:0)+unit/4;
-            if(total<=bar || tab_size<=(side_?unit*3/5:unit*2/5))break;
+            if(total<=bar || tab_size<=unit*3/5)break;
             --tab_size;
         }
         int tx=left+pad;
-        // In a side panel the tabs do not all fit: a strip of them around the open one, with marks for those out of sight.
+        // When the tabs do not all fit: a strip of them around the open one, with marks for those out of sight.
         unsigned first_tab=0,last_tab=unsigned(screen.tabs.size());
-        if(side_ && has_tabs && total>bar) {
+        if(has_tabs && total>bar) {
             std::vector<int> widths;
             for(const auto& t:screen.tabs)widths.push_back(extent(t.name,tab_font)+unit*2/3+(t.locked?unit*4/5:0)+unit/4);
             first_tab=screen.tab;int used=widths[screen.tab];
@@ -378,7 +365,7 @@ private:
         unsigned first=0;
         if(count>room) {first=screen.highlighted>room/2?screen.highlighted-room/2:0;if(first+room>count)first=count-room;}
         const double pulse=0.5+0.5*std::sin(seconds*3.0);
-        const int control_w=(right-left)*(side_?48:34)/100,cx1=right-pad*3/2,cx0=cx1-control_w;
+        const int control_w=(right-left)*34/100,cx1=right-pad*3/2,cx0=cx1-control_w;
         int y=y0;
         for(unsigned n=first;n<count && n<first+room;++n,y+=row) {
             const auto& e=screen.entries[n];
@@ -443,7 +430,7 @@ private:
             for(std::size_t i=0;i<lines.size() && i<2;++i,ny+=unit*4/5)text(fit(lines[i],note_,room_w),left+pad,ny,note_,!prompt.empty()?RGB(255,225,120):RGB(180,192,236));
         }
         rect(left+pad,bottom-unit*7/4,right-pad,bottom-unit*7/4+1,0x005D74C7u,0.7);
-        text(side_?(has_tabs?"Arrows: move   Enter: choose   Esc: back   Q / E: tab":"Arrows: move   Enter: choose   Esc: back"):"D-pad: move    Cross / Enter: choose    Triangle / Esc: back    L1 / R1 (Q / E): tab",left+pad,bottom-unit*3/2,note_,RGB(196,206,244));
+        text(has_tabs?"D-pad: move    Cross / Enter: choose    Triangle / Esc: back    L1 / R1 (Q / E): tab":"D-pad: move    Cross / Enter: choose    Triangle / Esc: back",left+pad,bottom-unit*3/2,note_,RGB(196,206,244));
         DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
         return frame;
     }
@@ -845,6 +832,20 @@ private:
         }
     }
     // A convex polygon blended over the picture (`alpha` 0..1).
+    // A box with rounded corners (`radius`), smoothed at its edge: filled when `line` is 0, else a band `line` wide just inside its
+    // outline. `paint(x, y)` gives each pixel's colour and opacity.
+    template<class Paint> void roundedBox(double x0,double y0,double x1,double y1,double radius,double line,Paint paint) {
+        const double cx=(x0+x1)/2,cy=(y0+y1)/2,hx=(x1-x0)/2-radius,hy=(y1-y0)/2-radius;
+        for(int y=std::max(int(y0)-1,0);y<=std::min(int(y1)+1,int(height_)-1);++y)for(int x=std::max(int(x0)-1,0);x<=std::min(int(x1)+1,int(width_)-1);++x) {
+            const double qx=std::abs(x+0.5-cx)-hx,qy=std::abs(y+0.5-cy)-hy;
+            const double outside=std::sqrt(std::max(qx,0.0)*std::max(qx,0.0)+std::max(qy,0.0)*std::max(qy,0.0))+std::min(std::max(qx,qy),0.0)-radius; // < 0 inside.
+            double cover=std::clamp(0.5-outside,0.0,1.0);
+            if(line>0)cover=std::min(cover,std::clamp(outside+line+0.5,0.0,1.0));
+            if(cover<=0)continue;
+            const auto [colour,alpha]=paint(x,y);
+            auto& p=bits_[std::size_t(y)*width_+x];p=mix(p,colour,alpha*cover);
+        }
+    }
     void blendConvex(const std::array<double,8>& xy,int count,std::uint32_t colour,double alpha) {
         double minx=1e9,maxx=-1e9,miny=1e9,maxy=-1e9;
         for(int i=0;i<count;++i) {minx=std::min(minx,xy[2*i]);maxx=std::max(maxx,xy[2*i]);miny=std::min(miny,xy[2*i+1]);maxy=std::max(maxy,xy[2*i+1]);}
