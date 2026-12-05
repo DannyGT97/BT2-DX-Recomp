@@ -49,3 +49,9 @@ Not included. The supported pack is [Sal9im's AI-upscaled pack](https://gbatemp.
 ## Limitations
 
 The game code is recompiled from the retail executable. Any code changes the DX mod makes inside `SLUS_214.41` are not reflected (data-file changes load normally). Not fully tested; report problems with `user/last-run.log` and the debug log folder.
+
+## Tools for working on the game (DX fork)
+
+- `python tools/dx/build.py` builds and copies the programs. With the game running, the new ones wait in `next` (double-click `next/update.bat` once the game is closed).
+- `python tools/dx/lab.py --lab <lab folder> ...` runs the game's probe on a scripted scenario (a fight, a story episode) with scripted pad input and brings back pictures (PNG) of the game's screens at chosen moments, main-RAM dumps and the list of functions the game calls for the first time. A change can be checked without playing. See the file's header for the options.
+- `python tools/ghidra/decompile_all.py` writes the whole game's code as readable C (`work/ghidra/decompiled-bt2.c`, about a minute) from the Ghidra project the analysis made, for searching strings, constants and calls.
