@@ -798,7 +798,7 @@ int main(int argc, char** argv) {
                 //   draws fewer pictures per frame instead. (Expecting 0.87 x 30 x (n + 1) pictures a second also lowered it when the pictures kept
                 //   up but some frames have none by design: 16x -> 4x at 60 with no picture late.)
                 // - A step after 2 such seconds (were 3), the seconds after a change not judged (its own stalls led to 16x -> 1x at 60 in 6 seconds
-                //   in the lab, where 4x keeps up), and two steps at once from 16x or 8x when far behind.
+                //   in the lab, where 4x keeps up); far behind, straight to the samples whose work fits (`fitting`).
                 // - After 30 seconds of pictures with the card at ease (the flips' wait under 1.5 ms) one step back up is tried; when the card falls
                 //   behind again within 15 seconds the target keeps the lower one for the session.
                 // - The resolution found for each target is kept (for the session and in a file for the next ones): choosing a target again takes it at once; a target not tried yet
@@ -806,6 +806,15 @@ int main(int argc, char** argv) {
                 static bool quad_scanout_now = false; // Whether the four-times scanout is in use (set below, at every flip).
                 static struct Degrade {unsigned cap = 0, last_wanted = 0, unfit = 0, cooldown = 0, target = 0, fit = 0, raise_age = 0;bool quad_off = false;std::array<unsigned, 4> cap_for{};std::array<bool, 4> quad_off_for{}, no_raise_for{};} degrade;
                 static double flip_wait_s = 0; // The flips' wait for the card in the current second (gpu_mirror.flip, below).
+                // The card's work for one picture by sample count, against 16 (measured 2026-12-05 on an RTX 4060 Ti in a fight with HD: 5.9, 9.4,
+                // 12.6, 19.2 and 24.2 ms; not proportional to the samples, most of it is per render pass). A fall or a new target goes at once to
+                // the most samples whose work fits, instead of halving the samples step by step, each step a stall (pipelines made again).
+                static const auto fitting = [](unsigned now, unsigned most, double factor) {
+                    const auto cost = [](unsigned samples) {return samples >= 16 ? 1.0 : samples >= 8 ? 0.79 : samples >= 4 ? 0.52 : samples >= 2 ? 0.39 : 0.24;};
+                    unsigned best = 1;
+                    for (const unsigned samples : {2u, 4u, 8u, 16u}) if (samples <= most && cost(samples) <= cost(now) * factor) best = samples;
+                    return best;
+                };
                 // The resolution found for each target is also kept between sessions (host/resolution_memory.h): user/auto-resolution in a
                 // player's session, BT2_AUTO_RESOLUTION_FILE in tool runs.
                 static const std::filesystem::path memory_file = [] {
@@ -818,14 +827,16 @@ int main(int argc, char** argv) {
                     const auto remember = [user_wanted] {
                         if (!degrade.target) return;
                         degrade.cap_for[degrade.target] = degrade.cap ? std::min(degrade.cap, user_wanted) : user_wanted;
-                        if (!memory_file.empty()) resolution_memory::save(memory_file, user_wanted, degrade.cap_for);
+                        if (!memory_file.empty()) resolution_memory::save(memory_file, user_wanted, {degrade.cap_for, degrade.no_raise_for});
                     };
                     if (user_wanted != degrade.last_wanted || !in_between) {
                         if (degrade.cap || degrade.quad_off) debug_log::event("Internal resolution back as chosen");
                         const bool same = user_wanted == degrade.last_wanted;const auto cap_for = degrade.cap_for;const auto quad_off_for = degrade.quad_off_for;const auto no_raise_for = degrade.no_raise_for;
                         degrade = Degrade{};degrade.last_wanted = user_wanted;
                         if (same) {degrade.cap_for = cap_for;degrade.quad_off_for = quad_off_for;degrade.no_raise_for = no_raise_for;} // Found for this resolution: kept for the session.
-                        else if (!memory_file.empty() && user_wanted) degrade.cap_for = resolution_memory::load(memory_file, user_wanted); // And from earlier sessions.
+                        else if (!memory_file.empty() && user_wanted) { // And from earlier sessions, with the steps up that did not hold.
+                            const auto known = resolution_memory::load(memory_file, user_wanted);degrade.cap_for = known.caps;degrade.no_raise_for = known.held;
+                        }
                     }
                     if (in_between && user_wanted && !(pacer && pacer->freeRun())) {
                         // The target changed: its own resolution if found before in this session, else the last one's scaled.
@@ -833,10 +844,9 @@ int main(int argc, char** argv) {
                         if (target != degrade.target) {
                             if (degrade.target) {remember();degrade.quad_off_for[degrade.target] = degrade.quad_off;}
                             unsigned cap = degrade.cap_for[target];
-                            if (!cap && degrade.target) {
+                            if (!cap && degrade.target) { // The card's work goes with the pictures a step: as much as the last target's, if it fitted.
                                 const unsigned now_samples = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
-                                const unsigned scaled = now_samples * (degrade.target + 1) / (target + 1);
-                                cap = 1;while (cap * 2 <= scaled) cap *= 2;
+                                cap = fitting(now_samples, user_wanted, double(degrade.target + 1) / double(target + 1));
                                 degrade.quad_off_for[target] = degrade.quad_off || target > degrade.target;
                             }
                             const unsigned before = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
@@ -848,7 +858,7 @@ int main(int argc, char** argv) {
                         if (degrade.cooldown) --degrade.cooldown;
                         // Once a second: does the card keep up? (what the display gets, and the flips' wait for the card)
                         static auto window_at = std::chrono::steady_clock::now();static unsigned long long window_presented = 0, window_handed = 0;static unsigned window_late = 0, window_drawn = 0;static std::uint64_t window_flip = 0;
-                        bool far_behind = false;
+                        static double shown_share = 1; // Of the pictures handed over in the last second, the share the display got.
                         if (const double window_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - window_at).count(); window_s >= 1.0) {
                             const unsigned long long presented = viewer.presentedCount(), handed = flip + in_between->shown.load();
                             const double got = presented >= window_presented ? double(presented - window_presented) : 0, given = handed >= window_handed ? double(handed - window_handed) : 0;
@@ -857,7 +867,7 @@ int main(int argc, char** argv) {
                             const bool card_bound = dropped || waited_ms > 4, active = in_between->drawn >= window_drawn + 15; // (Not a loading screen's or a menu's stalls.)
                             // Not judged while a change settles (its own stalls: pipelines made again at the new resolution).
                             degrade.unfit = !degrade.cooldown && active && card_bound && (dropped || late_now || !sixty_fps::keeping_up) ? degrade.unfit + 1 : 0;
-                            far_behind = dropped && got < 0.6 * given;
+                            shown_share = dropped ? got / given : 1.0;
                             if (active) degrade.fit = !degrade.cooldown && !card_bound && waited_ms < 1.5 && !late_now && sixty_fps::keeping_up ? degrade.fit + 1 : 0;
                             if (degrade.raise_age && ++degrade.raise_age > 15) degrade.raise_age = 0; // The step up held.
                             window_at = std::chrono::steady_clock::now();window_presented = presented;window_handed = handed;window_late = in_between->late;window_drawn = in_between->drawn;window_flip = flip;flip_wait_s = 0;
@@ -872,12 +882,16 @@ int main(int argc, char** argv) {
                         if ((degrade.unfit >= 2 || memory_full) && !degrade.cooldown) {
                             const unsigned now_samples = degrade.cap ? std::min(user_wanted, degrade.cap) : user_wanted;
                             const char* why = memory_full ? "the video memory is nearly full" : "the card cannot keep up with the frame rate target";
-                            if (!degrade.quad_off && user_wanted == 16 && now_samples == 16 && quad_scanout_now) {
+                            // Far behind (the display got under 70% of the pictures), the four-times picture goes with the samples in one change.
+                            const bool far_behind = shown_share < 0.7;
+                            if (!degrade.quad_off && user_wanted == 16 && now_samples == 16 && quad_scanout_now && !far_behind) {
                                 degrade.quad_off = true;
                                 debug_log::event(std::string("Internal resolution lowered by itself (") + why + "): the four-times picture off");
                             } else if (now_samples > 1) {
                                 if (degrade.raise_age) degrade.no_raise_for[degrade.target] = true; // A step up that did not hold: not tried again.
-                                degrade.cap = std::max(1u, now_samples / (far_behind && now_samples >= 8 ? 4 : 2));
+                                if (quad_scanout_now) degrade.quad_off = true;
+                                // The samples whose work is the share of the pictures shown (with a margin), at least one step down.
+                                degrade.cap = std::min(fitting(now_samples, user_wanted, far_behind ? shown_share * 0.9 : 0.75), std::max(1u, now_samples / 2));
                                 debug_log::event(std::string("Internal resolution lowered by itself (") + why + "): " + std::to_string(now_samples) + "x -> " + std::to_string(degrade.cap) + "x");
                             } else if (memory_full) {
                                 debug_log::event("60 fps battles stopped: the video memory is nearly full and the resolution is at its lowest");
@@ -897,6 +911,7 @@ int main(int argc, char** argv) {
                 if (in_between) try {if (exact_in_between) in_between_ready = in_between->wait();else in_between->keepPace();} catch (const std::exception& e) {stop_in_between(e);}
                 {const auto flip_begin = std::chrono::steady_clock::now();gpu_mirror.flip();flip_wait_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - flip_begin).count();}
                 if (in_between) gpu_mirror.keepState(flip % GpuGsBackend::kept_slots); // The state the next frame starts from, for its in-between picture.
+                if (flip % 600 == 0) gpu_mirror.savePipelineCache(); // Every 20 seconds, when new pipelines were compiled (BT2_PIPELINE_CACHE).
                 // The next frame goes to the worker when this flip's own work is done (its picture shown):
                 // the presenter's frame context would otherwise wait for the worker.
                 struct StartInBetween {

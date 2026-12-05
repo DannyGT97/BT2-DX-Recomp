@@ -102,6 +102,8 @@ public:
                           const std::filesystem::path& overrides={});
     std::string hdTextureSummary() const;
     std::string nativePassSummary() const; // gs/gpu/native/native_passes.h
+    // The pipeline cache (BT2_PIPELINE_CACHE) written to its file when it grew; from the game's thread at a flip's end.
+    void savePipelineCache();
     void setSuperSampling(unsigned samples); // Another internal resolution from the next frame on (1, 2, 4, 8, 16); between two frames.
     void refreshNativePasses();            // The native passes on or off again from the live settings (host/live_flags.h).
     HdTexturePack* hdTexturePack(); // The pack (null without one), for tests.

@@ -30,6 +30,7 @@
 class GpuGsMirror {
 public:
     void setSuperSampling(unsigned samples) {const auto hold=use();gpu_.setSuperSampling(samples);} // Between two frames (a flip's end).
+    void savePipelineCache() {gpu_.savePipelineCache();} // gpu_gs_backend.h
     void refreshNativePasses() {gpu_.refreshNativePasses();} // The native passes on or off again from the live settings (host/live_flags.h).
     void attach(GsCommandSink& cpu,unsigned super_sampling=1);
     // A second renderer on `primary`'s device fed by `cpu` (the in-between pictures of 60 fps battles). Its

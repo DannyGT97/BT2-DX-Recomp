@@ -13,6 +13,9 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
+#include <iterator>
+#include <vector>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -77,6 +80,7 @@ struct GpuGsBackend::State {
     std::ofstream gif_dump;unsigned gif_dump_from=0,gif_dump_to=0,gif_dump_transfers=0;
     std::ofstream memory_hashes; // BT2_GS_MEMORY_HASHES (init).
     std::ofstream pass_times; // BT2_GPU_PASS_TIMES (init).
+    std::filesystem::path pipeline_cache; std::size_t pipeline_cache_saved = 0; // BT2_PIPELINE_CACHE (init, savePipelineCache).
     // BT2_GS_PEEK=<transfer>[,<transfer>...]:<path prefix> with BT2_GS_PEEK_BUFFERS=<block>,<width>,<psm>[;...] (hex
     // block address, width in 64 pixels, psm number): before those transfers of the dump, each buffer is scanned
     // out as the display shows a picture and written to <prefix>-<transfer>-<block>.ppm, its alpha to
@@ -115,6 +119,18 @@ void GpuGsBackend::init(unsigned super_sampling) {
     if(!state->context->init_instance_and_device(instance_extensions,2,device_extensions,1,Vulkan::CONTEXT_CREATION_ENABLE_PUSH_DESCRIPTOR_BIT))
         throw std::runtime_error("GPU GS: no usable Vulkan device");
     state->device->set_context(*state->context);
+    // BT2_PIPELINE_CACHE=<file> (user/pipeline-cache.bin in a player's session): the pipelines compiled are kept in a Vulkan pipeline
+    // cache, read from that file at the start and written back now and then (savePipelineCache). Without it Granite compiles with no
+    // cache: the second renderer compiled every pipeline the main one already had, and each session again; each compile stalls its thread
+    // 10 to 200 ms (the user's fights of 2026-12-05 began with dozens of them). A file of another card or driver is ignored by Granite.
+    if(const char* cache=std::getenv("BT2_PIPELINE_CACHE");cache && *cache) {
+        state->pipeline_cache=cache;
+        std::vector<std::uint8_t> data;
+        if(std::ifstream in{state->pipeline_cache,std::ios::binary})data.assign(std::istreambuf_iterator<char>(in),{});
+        if(!state->device->init_pipeline_cache(data.empty()?nullptr:data.data(),data.size()))
+            std::cerr<<"GPU GS: the pipeline cache could not be made; pipelines are compiled without it"<<std::endl;
+        state->pipeline_cache_saved=data.size();
+    }
     state->device->init_frame_contexts(frame_contexts);
     ParallelGS::GSOptions options;options.super_sampling=ParallelGS::SuperSampling(super_sampling);
     options.super_sampled_textures=superSampledTextures(super_sampling);
@@ -619,4 +635,21 @@ std::string GpuGsBackend::hdTextureSummary() const {
         +std::to_string(p.found)+" draws replaced, "+std::to_string(p.missing)+" without a replacement; "+std::to_string(p.variants_chosen)+" drawn palettes by a lit variant, "
         +std::to_string(p.variants_too_far)+" with none near enough, "+std::to_string(p.palettes_unknown)+" draws of a palette drawn and overwritten left original, "+std::to_string(p.read_ahead)+" variants read ahead; "+std::to_string(p.loaded)+" loaded, "
         +std::to_string(p.late)+" not ready at their first draw, "+std::to_string(p.evicted)+" dropped for the budget, "+std::to_string(p.refused)+" files refused; peak "+std::to_string(p.peak_bytes>>20)+" MB of a budget of "+std::to_string(p.budget()>>20)+" MB; reading "+std::to_string(int(p.read_seconds*1000))+" ms (all readers), making images "+std::to_string(int(p.image_seconds*1000))+" ms";
+}
+
+void GpuGsBackend::savePipelineCache() {
+    if(!state_ || state_->pipeline_cache.empty())return;
+    auto& device=*state_->device;
+    const std::size_t size=device.get_pipeline_cache_size();
+    if(!size || size<=state_->pipeline_cache_saved+4096)return; // Nothing new worth writing.
+    std::vector<std::uint8_t> data(size);
+    if(!device.get_pipeline_cache_data(data.data(),data.size()))return;
+    const auto temporary=std::filesystem::path(state_->pipeline_cache).concat(".new");
+    {
+        std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(data.data()),std::streamsize(data.size()));
+        if(!out)return;
+    }
+    std::error_code error;std::filesystem::rename(temporary,state_->pipeline_cache,error);
+    if(!error)state_->pipeline_cache_saved=size;
 }

@@ -99,6 +99,7 @@ def main():
         env['BT2_SIXTY_FPS'] = '1'
         env['BT2_FRAME_PICTURES'] = str(int(settings['frame_rate_target']) // 30 - 1)
         env['BT2_AUTO_RESOLUTION'] = '1'  # The internal resolution lowers itself when the card cannot keep up, as in the player's game.
+    env.setdefault('BT2_PIPELINE_CACHE', str(lab / 'results' / 'pipeline-cache.bin'))  # Compiled pipelines kept between runs, as in the player's game.
     if settings['fast_loading'] == '1':
         env['BT2_FAST_LOADING'] = '1'
     if settings['low_input_lag'] == '1':

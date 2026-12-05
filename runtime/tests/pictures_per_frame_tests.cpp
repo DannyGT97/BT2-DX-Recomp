@@ -58,14 +58,16 @@ int main() {
     {
         // The resolution each target settled at, kept between sessions per chosen sample count (host/resolution_memory.h).
         const auto file=std::filesystem::temp_directory_path()/"bt2-auto-resolution-test";std::filesystem::remove(file);
-        check(resolution_memory::load(file,16)==std::array<unsigned,4>{},"no file: nothing known");
-        resolution_memory::save(file,16,{0,4,2,1});resolution_memory::save(file,8,{0,8,0,2});
-        check(resolution_memory::load(file,16)==std::array<unsigned,4>{0,4,2,1},"16x: 4x at 60, 2x at 90, 1x at 120");
-        check(resolution_memory::load(file,8)==std::array<unsigned,4>{0,8,0,2},"8x kept beside it");
-        resolution_memory::save(file,16,{0,8,0,0});
-        check(resolution_memory::load(file,16)==std::array<unsigned,4>{0,8,0,0} && resolution_memory::load(file,8)[3]==2,"16x replaced, 8x untouched");
+        using K=resolution_memory::Known;
+        check(resolution_memory::load(file,16).caps==std::array<unsigned,4>{},"no file: nothing known");
+        resolution_memory::save(file,16,K{{0,4,2,1},{false,false,false,true}});resolution_memory::save(file,8,K{{0,8,0,2},{}});
+        const auto sixteen=resolution_memory::load(file,16);
+        check(sixteen.caps==std::array<unsigned,4>{0,4,2,1} && sixteen.held==std::array<bool,4>{false,false,false,true},"16x: 4x at 60, 2x at 90, 1x at 120 (no step up)");
+        check(resolution_memory::load(file,8).caps==std::array<unsigned,4>{0,8,0,2},"8x kept beside it");
+        resolution_memory::save(file,16,K{{0,8,0,0},{}});
+        check(resolution_memory::load(file,16).caps==std::array<unsigned,4>{0,8,0,0} && resolution_memory::load(file,8).caps[3]==2,"16x replaced, 8x untouched");
         {std::ofstream(file,std::ios::app)<<"16 3 32\nnonsense\n16 9 2\n";}
-        check(resolution_memory::load(file,16)==std::array<unsigned,4>{0,8,0,0},"lines out of range are ignored");
+        check(resolution_memory::load(file,16).caps==std::array<unsigned,4>{0,8,0,0},"lines out of range are ignored");
         std::filesystem::remove(file);
     }
     std::cout<<"Pictures per frame checks passed\n";

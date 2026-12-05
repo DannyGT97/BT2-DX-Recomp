@@ -75,6 +75,7 @@ DWORD runGame(const fs::path& root,const fs::path& settings_path,const Settings&
     SetEnvironmentVariableW(L"BT2_HD_TEXTURES",pack.empty()?nullptr:pack_value.c_str());
     SetEnvironmentVariableA("BT2_HD_BUTTONS",settings.playstation_buttons?nullptr:"xbox");
     SetEnvironmentVariableA("BT2_SUPER_SAMPLING",std::to_string(settings.super_sampling).c_str());
+    SetEnvironmentVariableW(L"BT2_PIPELINE_CACHE",(root/"user"/"pipeline-cache.bin").wstring().c_str()); // gs/gpu/gpu_gs_backend.cpp
     SetEnvironmentVariableA("BT2_GAME_PATCHES",settings.widescreen?"widescreen":nullptr); // ee/game_patches.h
     SetEnvironmentVariableA("BT2_SIXTY_FPS",settings.frame_rate_target>=60?"1":nullptr); // gs/gpu/in_between_frames.h
     SetEnvironmentVariableA("BT2_NATIVE_PASSES",settings.hd_outline?nullptr:"-ink-edges"); // gs/gpu/native/native_passes.h

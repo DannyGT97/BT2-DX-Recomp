@@ -593,6 +593,8 @@ Variants and checks:
   check that the pictures pause and resume under load; the end of the run counts these stretches.
 - **`BT2_FRAME_PICTURES=<1|2|3>`** (tool runs) the in-between pictures per game step (the frame rate target 60, 90, 120);
   **`BT2_AUTO_RESOLUTION=1`** lets the internal resolution lower itself as in a player's game (`tools/dx/lab.py` sets both);
+  **`BT2_AUTO_RESOLUTION_FILE=<file>`** keeps what it found between runs (a player's game: `user/auto-resolution`);
+  **`BT2_PIPELINE_CACHE=<file>`** keeps the compiled pipelines between runs (a player's game: `user/pipeline-cache.bin`; the lab sets one);
   **`BT2_TEST_SET="<flip>:target=<30|60|90|120>,..."`** changes the target at those flips, as the menu does.
 - **`BT2_FIGHT_UNCAPPED=<flip>`** (test runs) lifts the fight's 30 fps wait (`0x28C790`) from that flip on, so the
   fight steps once per field and runs at double speed. Used in the 60 fps study.

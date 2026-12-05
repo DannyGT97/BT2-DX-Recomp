@@ -9,7 +9,8 @@ internal resolution falls only when the card is the limit, quicker, back up when
 frame at 90 and 120 are left out when late and fewer per frame when often late (`gs/gpu/pictures_per_frame.h`) ([December history](2026-12.md)).
 Then **the in-game menu opens straight into the settings** (the ways out in a last tab, "Exit"; Back resumes), over the whole screen
 with the game paused, in the game's pause-box blue with a rounded white edge; **the resolution per target remembered between sessions**
-(`user/auto-resolution`), so the first fight starts at it. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
+(`user/auto-resolution`), so the first fight starts at it; a fall goes straight to the samples that fit (the card's work per picture
+measured), a step up that did not hold is not retried, and a Vulkan pipeline cache (`user/pipeline-cache.bin`) ends most compile stalls. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
 Gate in this checkout (DX disc only, no PCSX2 captures): the battle run against its DX baseline, the comparisons skipped with the
 reason, `native-services` updated; `python: audio` passes since `scipy` was installed (the user's word, 2026-12-05); the user is getting the retail disc image, for the retail baseline and, with PCSX2's captures, the comparisons ([December history](2026-12.md)).
 

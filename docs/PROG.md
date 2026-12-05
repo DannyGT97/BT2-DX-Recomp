@@ -78,7 +78,8 @@ film decoder's rounding.
   90 and 120 draw one picture fewer per game step for a while instead of stopping all in-between pictures.
 - **2026-12-05: the in-game menu opens straight into the settings**, over the whole screen with the game paused behind, the ways
   out of the game in a last tab, "Exit", in the translucent blue and rounded white edge of the game's own pause box. The resolution each
-  frame rate target settles at is remembered between sessions, so the first fight no longer drops while it steps down.
+  frame rate target settles at is remembered between sessions, so the first fight no longer drops while it steps down; a fall goes
+  straight to the resolution that fits, and compiled pipelines are kept on disk.
 - **2026-11-28: the game starts without a sound device.** A player's game closed at once with code 1
   ([issue 5](https://github.com/oric212/BT2-Recomp/issues/5)). Windows reported no playback device, and the game
   refused to start without one. It now runs without sound and writes "Sound off" and the reason in its log. The same

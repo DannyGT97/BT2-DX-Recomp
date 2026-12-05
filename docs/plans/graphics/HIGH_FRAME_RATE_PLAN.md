@@ -155,4 +155,8 @@ world. Causes and changes ([December log](../../progress/2026-12.md)):
   frames that leave them out often draw one picture fewer per frame for a while (`gs/gpu/pictures_per_frame.h`).
 - The resolution found for each target is kept between sessions (`user/auto-resolution`), so the first fight of a session starts at it
   (before, it stepped down from the chosen one in the fight's first seconds, the user's "bajón" at "FIGHT!").
+- The card's work per picture by samples measured (RTX 4060 Ti, fight with HD: 5.9, 9.4, 12.6, 19.2, 24.2 ms for 1, 2, 4, 8, 16): a fall
+  or a new target goes at once to the samples that fit; a step up that did not hold is not tried again; a Vulkan pipeline cache
+  (`user/pipeline-cache.bin`). The card's limit stays: 120 is four full pictures a step (on that card 1 sample only); the way past it is
+  the native fight rendering ([plan](NATIVE_FIGHT_RENDERING_PLAN.md)) or cheaper in-between pictures, a plan of its own.
 - Left as it is: a change of the internal resolution still stalls once (pipelines made again at the new size, 50 to 400 ms).
