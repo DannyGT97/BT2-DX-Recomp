@@ -83,8 +83,8 @@ public:
         const bool pressed=host_.presses()!=shown_presses_ || host_.menu.screen().highlighted!=shown_highlight_ || host_.menu.screen().tab!=shown_tab_ || host_.menu.depth()!=shown_depth_;
         if(pressed || ++since_>=30) {
             auto [width,height]=window_.clientSize();
-            // The whole height at the left, about half the width; the game's picture is shown small at the right (ViewerWindow::setPreview).
-            const unsigned h=std::min<unsigned>(unsigned(height),2200),w=std::min<unsigned>(unsigned(width)*48/100,unsigned(h)*9/10+260);
+            // The whole height at the left, about three fifths of the width; the game's picture is shown small at the right (ViewerWindow::setPreview).
+            const unsigned h=std::min<unsigned>(unsigned(height),2200),w=std::min<unsigned>(unsigned(width)*62/100,unsigned(h)*11/10+300);
             if(w>100 && h>100) {window_.setPanel(host_.sidePicture(w,h));window_.setPreview(true);}
             shown_presses_=host_.presses();shown_highlight_=host_.menu.screen().highlighted;shown_tab_=host_.menu.screen().tab;shown_depth_=unsigned(host_.menu.depth());since_=0;
         }
