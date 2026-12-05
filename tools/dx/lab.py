@@ -13,6 +13,7 @@ draws): the game's screens, the HUD, the pause menu.
   --ram       FIELD:name, main RAM at that field, written to <out>/<name>.bin
   --calls     lists the functions the game calls for the first time (<out>/calls.log): run twice, with and without an action, and
               compare to find the code of that action
+  --env       KEY=VALUE: another environment variable of the run (the port's BT2_ switches)
   --set       settings of the run: key=value (super_sampling, sixty_fps, hd_textures, widescreen, ...)
   --disc      the disc image (default: the one in <lab>\\data)
 
@@ -57,6 +58,7 @@ def main():
     parser.add_argument('--shot', action='append', default=[])
     parser.add_argument('--ram', action='append', default=[])
     parser.add_argument('--calls', action='store_true')
+    parser.add_argument('--env', action='append', default=[])
     parser.add_argument('--set', action='append', default=[])
     parser.add_argument('--seconds', type=int, default=90)
     parser.add_argument('--disc', type=Path)
@@ -99,6 +101,9 @@ def main():
         env['BT2_START_BATTLE'] = '0,1,0'
     elif args.scenario == 'episode':
         env['BT2_START_EPISODE'] = '0,0'
+    for item in args.env:
+        key, value = item.split('=', 1)
+        env[key] = value
     if args.calls:
         env['BT2_DEBUG_CALLS'] = '1'
         env['BT2_CALLS_LOG'] = str(out / 'calls.log')

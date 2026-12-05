@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <unordered_map>
 
 namespace {
@@ -34,6 +35,7 @@ std::uint32_t word(std::span<const std::uint8_t> ram,std::uint32_t address) {
 void measure(std::uint8_t* rdram,R5900Context* ctx,PS2Runtime* base) {
     auto& rt=*static_cast<EeRuntime*>(base);
     const std::uint32_t fighter=ctx->r[4].low;
+    static unsigned calls_seen=0;if(++calls_seen==1 || calls_seen%1200==0)std::cerr<<"Struggle measure: call "<<calls_seen<<" at flip "<<rt.gs_display_flips<<std::endl;
     generated_measure(rdram,ctx,base);
     const auto ram=rt.memory();
     const std::uint32_t side=word(ram,fighter+fighter_side),system=word(ram,system_pointer)&0x1FFFFFF;

@@ -1,5 +1,5 @@
 // Beam struggles by buttons (docs/plans/input/BEAM_STRUGGLE_PLAN.md), the player's setting: in a beam
-// struggle a player-controlled fighter pushes by pressing Square (X on an Xbox pad) as well as by turning the sticks.
+// struggle a player-controlled fighter pushes by pressing any face button (Square, Cross, Circle, Triangle) as well as by turning the sticks.
 // The struggle measures each fighter's push once a frame with one function (0x217E58): the angle either
 // stick turned since the previous frame, counted below 90 degrees, the larger of the two, in radians. The
 // generated function still runs; for a fighter the player controls, its result is raised to what the
