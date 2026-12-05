@@ -4,6 +4,9 @@ The user's idea (2026-12-05): make the game as if it were current: what the DX m
 polish, and later new sagas (Dragon Ball Super and others). All of it as **mods of files over the player's own retail disc**, never a
 modified ISO, so that nothing of the game is distributed and each part can be switched on or off.
 
+**The only disc the port accepts is the retail one** (SLUS-21441). The DX disc stops being a disc of its own: it becomes a mod (step 2) over
+the retail disc. A mod's manifest names the disc it was made for (the retail one), and the port checks the executable's hash as it does now.
+
 The port runs the retail game's code (recompiled), so a mod is data: files of the disc replaced, or bytes of them changed. Changes of
 the game's code are out of reach.
 
@@ -47,6 +50,15 @@ the game's code are out of reach.
    - Scripts of each part, maps or scenes, prepared battles, voices, characters with models and animations. Content, not engine work;
      material of other authors needs their permission.
    - Start by extending a saga that exists; a new one only once the formats are understood and the slots (4) make room.
+
+## Saves: backups before anything changes (the user, 2026-12-05)
+
+- The player's own DX save is kept safe before the work that could touch saves (the loader's first tests, the DX conversion, wider tables):
+  **a copy of `saves` was made on 2026-12-05** (`BT2-saves-backup/DX-2026-12-05_03-08` on the desktop, a 16 KB save file and its icon files).
+- Every step that changes how saves are read or written (the DX mod, more slots) starts by copying `saves` to a dated folder and says where.
+- The port keeps a copy of the save when a mod set changes (a folder per mod set), so going back to the previous set returns the previous save.
+- To study: what a DX save holds that a retail-with-DX-mod save would need (character and costume tables, unlocked items), and whether the
+  DX save loads as it is under the mod set that rebuilds DX.
 
 ## What each step needs from the port
 
