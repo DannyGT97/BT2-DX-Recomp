@@ -37,7 +37,11 @@ struct Row {
 };
 struct Page {std::vector<Row> rows;Row title;std::uint32_t address=0;};
 std::vector<Page> pages;
-std::vector<std::uint32_t> opened_menus;
+struct Extended {std::uint32_t menu,old_count;};
+std::vector<Extended> opened_menus;
+// The pages drawn by the game (Video, Audio...) are built but off for now (the user, 2026-12-05): "Settings" opens the port's settings screen
+// (with the preview of the game) directly. Set to true to have the native pages again.
+constexpr bool native_pages=false;
 std::uint32_t texts_used=0;
 
 std::uint32_t word(std::uint32_t a) {std::uint32_t v=0;a&=0x1FFFFFF;if(a+4<=runtime_->memory().size())std::memcpy(&v,runtime_->memory().data()+a,4);return v;}
@@ -160,10 +164,10 @@ void extendMenus() {
         std::memcpy(row,at(rows+row_size),row_size); // A plain row's copy.
         const std::uint16_t id=std::uint16_t(0x4000+max_texts-1);
         std::memcpy(row,&id,2);std::memcpy(row+2,&id,2);
-        const std::uint32_t action=0x0E,none=0,sub=pages[0].address;
+        const std::uint32_t action=0x0E,none=0,sub=native_pages?pages[0].address:0;
         std::memcpy(row+4,&action,4);std::memcpy(row+8,&sub,4);std::memcpy(row+0xC,&none,4);
         put(menu+rows_at,place);put(menu+count_at,count+1);
-        opened_menus.push_back(menu);
+        opened_menus.push_back({menu,count});
     }
     // The text of that row.
     static const char16_t settings[]=u"Settings";
@@ -178,7 +182,7 @@ void setUp() {
         debug_log::event("Pause settings: the pause tables are not the expected ones; no Settings line");
         return;
     }
-    definePages();buildPages();extendMenus();
+    definePages();buildPages();extendMenus(); // The pages are built even when off (the row may open them).
     ready=true;
     std::cerr<<"Pause settings: a Settings line in "<<opened_menus.size()<<" pause menus"<<std::endl;
     debug_log::event("Pause settings: a Settings line in the game's pause menus");
@@ -189,6 +193,17 @@ std::uint16_t perField() {
     ++fields;
     if(!tried && fields>120)setUp(); // The game is up (its data is in place).
     if(!ready)return other;
+    if(!native_pages) {
+        // "Settings" is a row that does nothing for the game: chosen and confirmed with Cross, the port's settings screen opens (the session
+        // keeps the press from the game while the row is chosen).
+        bool selected=false;
+        for(const auto& e:opened_menus)
+            if(word(e.menu+type_at)==type_open && word(e.menu+chosen_at)==e.old_count)selected=true;
+        live_flags::pause_page_active=selected;
+        const unsigned edges=live_flags::page_edges.exchange(0);
+        if(selected && (edges&edge_cross))live_flags::open_overlay=true;
+        return other;
+    }
     // Which of the port's pages is open, and its chosen row.
     int open=-1;std::uint32_t chosen=0;
     for(unsigned p=0;p<pages.size();++p)
