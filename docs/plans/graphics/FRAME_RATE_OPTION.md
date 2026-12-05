@@ -34,3 +34,12 @@ the rest below are left for later.
 - Camera cuts, scene changes and effects that do not blend need care; the code that skips them now (cuts, unpaired lists) must work for
   several in-between pictures.
 - Applies at once (the second renderer is started and stopped while playing, as the current toggle does).
+
+## When (the user, 2026-12-05)
+
+To be done **in one go on the next day**, not in steps: the drop-down "Frame rate target" with 30, 60, 90 and 120, for fights and the open
+world. Order inside the work, each checked with the lab's pictures and counts (presented pictures a second, `presented_per_s` in the debug log):
+1. The setting and its live switch (the toggle "60 fps battles" is replaced; "sixty_fps" in the settings file is read as 60 for old files).
+2. The pictures per step (1, 2 or 3 in-between) and their blend factors; the presenter's timing for each picture.
+3. The cuts and scene changes, the memory guard and the automatic fall of the internal resolution, for several in-between pictures.
+4. The counter of frames and the debug log's lines.
