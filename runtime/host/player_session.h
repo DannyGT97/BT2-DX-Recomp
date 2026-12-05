@@ -210,6 +210,7 @@ private:
     unsigned input_fields_=0,field_edges_[4]{},between_edges_[4]{},given_edges_[4]{};bool input_down_[4]{},given_down_[4]{};
     void takePicture() {if(picture_source)picture_=picture_source();}
     void apply() {
+        setUiFont(settings.ui_font);
         if(debug_log::enabled()) { // What the player changed, line by line, for the debug log.
             const std::string now_text=settings.text();
             std::istringstream before(settings_text_),after(now_text);std::string a,b;

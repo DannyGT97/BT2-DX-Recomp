@@ -4,6 +4,7 @@
 #pragma once
 #include "host/connection_code.h"
 #include "host/input_mapping.h"
+#include "host/ui_font.h"
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -12,6 +13,7 @@
 #include <vector>
 
 struct Settings {
+    std::string ui_font;            // The typeface of the port's own menus ("": Segoe UI); host/ui_font.h.
     std::string disc;               // The game's disc image: a file name in the data folder (host/game_folders.h).
     bool integer_scaling=true;      // Off: the picture is stretched to the window.
     bool fullscreen=false;
@@ -70,7 +72,7 @@ struct Settings {
 
     std::string text() const {
         std::ostringstream out;
-        out<<"disc = "<<disc<<"\nstick_sensitivity = "<<mapping.stick_sensitivity<<"\ninteger_scaling = "<<integer_scaling<<"\nfullscreen = "<<fullscreen<<"\nwindow_scale = "<<window_scale
+        out<<"ui_font = "<<ui_font<<"\ndisc = "<<disc<<"\nstick_sensitivity = "<<mapping.stick_sensitivity<<"\ninteger_scaling = "<<integer_scaling<<"\nfullscreen = "<<fullscreen<<"\nwindow_scale = "<<window_scale
            <<"\nshow_frame_rate = "<<show_frame_rate<<"\nvariable_refresh = "<<variable_refresh<<"\nlow_input_lag = "<<low_input_lag<<"\nmaster_volume = "<<master_volume<<"\nmusic_volume = "<<music_volume
            <<"\nvoice_volume = "<<voice_volume<<"\neffects_volume = "<<effects_volume<<"\nhd_textures = "<<hd_textures<<"\nsuper_sampling = "<<super_sampling<<"\nwidescreen = "<<widescreen<<"\nhd_outline = "<<hd_outline<<"\nlight_depth_of_field = "<<light_depth_of_field<<"\nsixty_fps = "<<sixty_fps<<"\nplaystation_buttons = "<<playstation_buttons<<"\nfast_forward_key = "<<fast_forward_key
            <<"\nfast_forward_button = "<<buttonName(fast_forward_button)<<"\nfast_forward_toggle = "<<fast_forward_toggle<<"\nfast_loading = "<<fast_loading<<"\nquick_start = "<<quick_start<<"\nstruggle_buttons = "<<struggle_buttons
@@ -103,6 +105,7 @@ struct Settings {
                 throw std::runtime_error("Setting "+key+" names no gamepad button: "+value);
             };
             if(key=="disc")s.disc=value;
+            else if(key=="ui_font")s.ui_font=value;
             // Keys of older files (folders chosen in a dialog, cards taken off the list): no longer used.
             else if(key=="disc_folder" || key=="card_folder" || key=="hidden_card") {}
             else if(key=="stick_sensitivity")s.mapping.stick_sensitivity=number(50,200);
@@ -178,7 +181,9 @@ struct Settings {
         std::ifstream in(path,std::ios::binary);
         if(!in)return std::nullopt;
         std::ostringstream all;all<<in.rdbuf();
-        return parse(all.str());
+        Settings loaded=parse(all.str());
+        setUiFont(loaded.ui_font); // The port's menus use the typeface the player chose.
+        return loaded;
     }
     void save(const std::string& path) const {
         std::ofstream out(path,std::ios::binary);

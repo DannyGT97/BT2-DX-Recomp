@@ -11,6 +11,7 @@
 // The in-game menu is shown on the dark haze alone. Everything is drawn by this code with a system
 // font; no artwork of the console's menu is used.
 #pragma once
+#include "host/ui_font.h"
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -601,6 +602,7 @@ private:
     }
     HDC dc_=nullptr;HBITMAP bitmap_=nullptr;HGDIOBJ old_=nullptr;std::uint32_t* bits_=nullptr;unsigned width_=0,height_=0;
     HFONT title_=nullptr,entry_=nullptr,note_=nullptr,hint_=nullptr;
+    std::string face_=uiFontFace(); // The typeface the fonts below were made with.
     HFONT list_=nullptr;int list_size_=0; // The smaller type of a long list (listFont).
     std::vector<std::uint32_t> haze_[3]; // The still part of the backgrounds: first screen, other screens, browser.
     double disc_since_=-1; // When the disc mark began to show; negative while no disc is in.
@@ -615,8 +617,8 @@ private:
         dc_=nullptr;bitmap_=nullptr;title_=entry_=note_=hint_=nullptr;bits_=nullptr;
     }
     void prepare(unsigned width,unsigned height) {
-        if(width==width_ && height==height_ && dc_)return;
-        release();
+        if(width==width_ && height==height_ && dc_ && face_==uiFontFace())return;
+        release();face_=uiFontFace();
         width_=width;height_=height;
         BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(bi.bmiHeader);bi.bmiHeader.biWidth=LONG(width);bi.bmiHeader.biHeight=-LONG(height);
         bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
@@ -624,7 +626,7 @@ private:
         bitmap_=CreateDIBSection(dc_,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
         if(!dc_ || !bitmap_)throw std::runtime_error("Menu drawing surface could not be created");
         bits_=static_cast<std::uint32_t*>(bits);old_=SelectObject(dc_,bitmap_);
-        const auto font=[&](int size,int weight) {return CreateFontA(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,"Segoe UI");};
+        const auto font=[&](int size,int weight) {return CreateFontA(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face_.c_str());};
         const int unit=int(height)/24;
         title_=font(unit,FW_NORMAL);entry_=font(unit,FW_NORMAL);note_=font(std::max(unit*2/3,11),FW_NORMAL);hint_=font(std::max(unit*5/6,11),FW_NORMAL);
         // The hazes: the first screen almost black with a faint light where the ring turns; the others
@@ -653,7 +655,7 @@ private:
         size=std::max(size,11);
         if(list_ && size==list_size_)return list_;
         if(list_)DeleteObject(list_);
-        list_=CreateFontA(-size,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,"Segoe UI");
+        list_=CreateFontA(-size,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face_.c_str());
         list_size_=size;return list_;
     }
     // Text with a soft dark edge below and to the right.

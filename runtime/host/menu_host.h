@@ -488,7 +488,19 @@ inline MenuScreen settingsTabs(MenuHost& host,Settings& s,std::function<void()> 
     t=MenuTab{};t.name="UI";t.entries=choice(take(more,{"Button art","Frame rate display"}));
     t.entries.push_back(locked("Menu language",MenuEntry::Kind::Choice,"English"));
     t.entries.push_back(locked("HUD style",MenuEntry::Kind::Choice,"Original"));
-    t.entries.push_back(locked("Menu font",MenuEntry::Kind::Choice,"Original"));
+    {
+        // Menu font: the typeface of the port's own menus (this settings screen, the launcher); the game's own text is a bitmap font of the game.
+        static const std::vector<std::string> faces{"Segoe UI","Comic Sans MS","Arial","Verdana","Tahoma","Trebuchet MS","Georgia","Times New Roman","Consolas","Impact"};
+        MenuEntry font;font.label="Menu font";font.kind=MenuEntry::Kind::Choice;
+        for(const auto& f:faces)font.options.push_back(f=="Segoe UI"?"Segoe UI (default)":f);
+        const auto index=[&s]()->unsigned {for(unsigned n=0;n<faces.size();++n)if(faces[n]==(s.ui_font.empty()?"Segoe UI":s.ui_font))return n;return 0;};
+        font.current=index;
+        font.select=[&s,changed](unsigned n){if(n<faces.size()){s.ui_font=n==0?std::string():faces[n];setUiFont(s.ui_font);changed();}};
+        font.value=[index]{return faces[index()];};
+        font.adjust=[&s,index,changed](int direction){const unsigned count=unsigned(faces.size()),n=(index()+(direction>0?1:count-1))%count;s.ui_font=n==0?std::string():faces[n];setUiFont(s.ui_font);changed();};
+        font.note="The typeface of this settings screen and the launcher. Applies at once. (The game's own pause menu keeps the game's font.)";
+        t.entries.push_back(font);
+    }
     screen.tabs.push_back(t);
     t=MenuTab{};t.name="Controls";t.entries=pad.entries;
     t.entries.push_back(number("Struggle strength",s.struggle_power,50,500,25,"%",changed,"With Beam struggles by buttons: what each press of Square is worth in a beam struggle, in percent. The CPU's best push is the most a frame can give, so a high value evens a human's mashing with it. Applies at once."));
