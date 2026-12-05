@@ -4,6 +4,7 @@
 #include "ee/ee_runtime.h"
 #include "ee/native_functions.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -22,7 +23,14 @@ constexpr std::uint32_t square=1u<<15; // PadScript::names order.
 // Any face button mashes a struggle: triangle, circle, cross, square (bits 12..15).
 constexpr std::uint32_t face_buttons=0xF000u;
 
-PS2Runtime::RecompiledFunction generated_measure=nullptr;
+// The exchange of blows (the melee clash): fighter state function 0x230768 (state at fighter +0x8E0, 0x18A to 0x18C while it lasts), which
+// adds to the fighter's score (+0xA3C, at most 0x62) one for each frame the stick command bit 0x1E or 0x1F is on, and about one in seven
+// frames without. The fight's winner is the higher score. A player's new press of a face button adds to it too.
+constexpr std::uint32_t blows_address=0x230768,blows_size=0x348,fighter_state=0x8E0,fighter_score=0xA3C,score_cap=0x62;
+constexpr std::uint32_t blows_first_state=0x18A,blows_last_state=0x18C;
+constexpr float blows_press_value=4.0f,blows_frame_most=2.0f; // A press's worth (at 100% strength), and the most a frame pays.
+PS2Runtime::RecompiledFunction generated_measure=nullptr,generated_blows=nullptr;
+std::unordered_map<std::uint32_t,float> blows_owed;
 struct Owed {float turn=0;std::uint64_t flip=0;};
 std::unordered_map<std::uint32_t,Owed> owed_by_fighter;
 
@@ -63,6 +71,30 @@ void measure(std::uint8_t* rdram,R5900Context* ctx,PS2Runtime* base) {
         }
     }
 }
+void blows(std::uint8_t* rdram,R5900Context* ctx,PS2Runtime* base) {
+    auto& rt=*static_cast<EeRuntime*>(base);
+    const std::uint32_t fighter=ctx->r[4].low;
+    generated_blows(rdram,ctx,base);
+    const auto ram=rt.memory();
+    const std::uint32_t state=word(ram,fighter+fighter_state);
+    if(state<blows_first_state || state>blows_last_state){blows_owed.erase(fighter);return;}
+    const std::uint32_t side=word(ram,fighter+fighter_side),system=word(ram,system_pointer)&0x1FFFFFF;
+    const std::uint64_t cpu_flag=std::uint64_t(system)+side_records+side_record_size*side+side_cpu;
+    if(side>1 || !system || cpu_flag>=ram.size() || ram[cpu_flag])return; // The CPU's fighter: as the game scores it.
+    const std::uint32_t held=word(ram,fighter+fighter_held),previous=word(ram,fighter+fighter_previous);
+    const int power=live_flags::struggle_power.load();
+    float& owed=blows_owed[fighter];
+    if((held&~previous)&face_buttons)owed+=blows_press_value*(power<0?1.0f:float(power)/100.0f);
+    const float paid=std::floor(std::min(owed,blows_frame_most));
+    if(paid>=1.0f) {
+        owed-=paid;
+        std::uint32_t score=word(ram,fighter+fighter_score)+std::uint32_t(paid);
+        if(score>score_cap)score=score_cap;
+        std::memcpy(rt.memory().data()+((fighter+fighter_score)&0x1FFFFFF),&score,4);
+        static unsigned shown=0;
+        if(debug_log::enabled() && shown<40) {++shown;debug_log::event("Exchange of blows: a press counted, score "+std::to_string(score));}
+    }
+}
 }
 
 namespace struggle_buttons {
@@ -82,6 +114,14 @@ bool install(EeRuntime& runtime) {
     if(ram.size()<measure_address+measure_size || nativeCodeHash(ram.subspan(measure_address,measure_size))!=measure_hash)return false;
     owed_by_fighter.clear();
     generated_measure=runtime.replaceFunction(measure_address,measure);
+    // The exchange of blows too, when its code is the expected one.
+    const auto blows_hash=nativeCodeHash(ram.subspan(blows_address,blows_size));
+    static constexpr std::uint64_t expected_blows_hash=0x870eac0769263641ull;
+    if(!expected_blows_hash)std::cerr<<"Exchange of blows: code hash 0x"<<std::hex<<blows_hash<<std::dec<<std::endl;
+    if(!expected_blows_hash || blows_hash==expected_blows_hash) {
+        generated_blows=runtime.replaceFunction(blows_address,blows);
+        blows_owed.clear();
+    }
     return true;
 }
 }
