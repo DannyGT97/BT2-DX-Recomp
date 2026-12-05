@@ -12,7 +12,7 @@ with the game paused, in the game's pause-box blue with a rounded white edge; **
 (`user/auto-resolution`), so the first fight starts at it; a fall goes straight to the samples that fit (the card's work per picture
 measured), a step up that did not hold is not retried, and a Vulkan pipeline cache (`user/pipeline-cache.bin`) ends most compile stalls. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
 Gate in this checkout (DX disc only, no PCSX2 captures): the battle run against its DX baseline, the comparisons skipped with the
-reason, `native-services` updated; `python: audio` passes since `scipy` was installed (the user's word, 2026-12-05); the user is getting the retail disc image, for the retail baseline and, with PCSX2's captures, the comparisons ([December history](2026-12.md)).
+reason, `native-services` updated; `python: audio` passes since `scipy` was installed (the user's word, 2026-12-05); the retail disc image is `data/DragonBall Z - Budokai Tenkaichi 2.iso`: the gate with it passes, the battle run on the retail baseline exactly (2026-12-05); the comparisons with PCSX2 still need their captures (`work/pcsx2-capture`, from the original repository or new PCSX2 sessions) ([December history](2026-12.md)).
 
 Before it (2026-11-28): **the game starts without a sound device** ([issue 5](https://github.com/oric212/BT2-Recomp/issues/5): with no playback device the run goes on in silence and logs "Sound off"; the HD textures named in the report were not the cause) ([November history](2026-11.md)). Gate: passed (31/31, battle hash `aeff76be1011da3b`).
 
