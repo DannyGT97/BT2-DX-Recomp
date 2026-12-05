@@ -14,7 +14,7 @@ public:
     // scanout. `smooth`: filtered scaling, else each pixel a block. `status` (may be empty) is drawn
     // one pixel for one at `status_at`'s corner.
     virtual void show(void* window,const DisplayFrame* frame,Rect at,unsigned client_width,unsigned client_height,bool smooth,
-                      const DisplayFrame& status,Rect status_at,const DisplayFrame& extra={},Rect extra_at={})=0;
+                      const DisplayFrame& status,Rect status_at,const DisplayFrame& extra={},Rect extra_at={},std::uint32_t background=0)=0;
     // The next picture shown is presented no earlier than `at` (a picture scheduled a field ahead, while the
     // game goes on). Presenters that show at once ignore it.
     virtual void presentAt(std::chrono::steady_clock::time_point) {}

@@ -59,7 +59,10 @@ public:
     void setBadge(bool on) {badge_=on;}
     // The in-game menu's panel (host/overlay.h, OverlayMenu), over the right side of the window while the game runs around it.
     void setPanel(DisplayFrame panel) {panel_=std::move(panel);}
-    void clearPanel() {panel_=DisplayFrame{};}
+    void clearPanel() {panel_=DisplayFrame{};preview_=false;}
+    // The settings screen with a preview: the panel at the left (the whole height), the game's picture small at the right, on the panel's colour,
+    // so what a setting changes can be watched as it is changed.
+    void setPreview(bool on) {preview_=on;}
     void present(const DisplayFrame& frame,const std::string& title) {
         if(closed_)return;
         if(!hwnd_)create();
@@ -187,7 +190,7 @@ private:
     unsigned scale_=2,custom_width_=0,custom_height_=0,display_=0;bool fullscreen_=false,widescreen_=false;std::string title_,status_;
     WindowPresenter* presenter_=nullptr;
     std::string status_drawn_;DisplayFrame status_image_; // The status text as a picture, for the presenter.
-    DisplayFrame panel_;
+    DisplayFrame panel_;bool preview_=false;
     bool badge_=false;DisplayFrame badge_image_;unsigned badge_unit_=0;
     unsigned fade_left_=0,fade_total_=1;std::function<DisplayFrame()> fade_picture_;
     bool covered_=false;DisplayFrame cover_; // setCovered: black at the game's size.
@@ -215,11 +218,24 @@ private:
     void showOnGpu(const DisplayFrame* frame,unsigned width,unsigned height) {
         RECT client;GetClientRect(hwnd_,&client);
         if(client.right<=0 || client.bottom<=0 || !width || !height)return; // Minimized.
-        const auto at=placement(client.right,client.bottom,width,height);
+        auto at=placement(client.right,client.bottom,width,height);
+        const bool preview=preview_ && panel_.width && !panel_.bgra.empty();
+        if(preview) { // The picture fits in the space right of the panel, in its proportions.
+            const int margin=int(client.bottom)/30,x0=int(panel_.width)+margin,x1=int(client.right)-margin,y0=margin,y1=int(client.bottom)-margin;
+            const std::int64_t shown_width=pictureWidth(width,height),shown_height=height,room_w=std::max(x1-x0,1),room_h=std::max(y1-y0,1);
+            int w=int(room_w),h=int(room_w*shown_height/shown_width);
+            if(h>room_h) {h=int(room_h);w=int(room_h*shown_width/shown_height);}
+            at={x0+(int(room_w)-w)/2,y0+(int(room_h)-h)/2,std::max(w,1),std::max(h,1)};
+        }
         if(status_!=status_drawn_) {status_drawn_=status_;status_image_=drawStatus(status_);}
         // Whole multiples keep pixels as blocks; any other stretch (widescreen, scaling off) is filtered.
         bool smooth=at.width%int(width) || at.height%int(height);
         if(live_flags::smooth_filter.load()==1)smooth=true; // The setting "2D filtering: smooth".
+        if(preview) {
+            presenter_->show(hwnd_,frame,at,unsigned(client.right),unsigned(client.bottom),true,status_image_,
+                {at.x+6,at.y+4,int(status_image_.width),int(status_image_.height)},panel_,{0,0,int(panel_.width),int(panel_.height)},0x00080C18u);
+            return;
+        }
         if(panel_.width && !panel_.bgra.empty()) {
             const int margin=int(client.bottom)/40;
             presenter_->show(hwnd_,frame,at,unsigned(client.right),unsigned(client.bottom),smooth,status_image_,

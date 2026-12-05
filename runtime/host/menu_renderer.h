@@ -317,8 +317,8 @@ private:
         };
         rect(left,top,right,bottom,0x00080C18u,side_?1.0:0.74);
         rect(left,top,right,top+2,0x00E8962Eu,0.9);
-        if(side_) { // A side panel: an edge toward the game and a lighter band along it.
-            rect(left,top,left+3,bottom,0x00E8962Eu,0.9);
+        if(side_) { // A side panel: an edge toward the game (the right one: the panel is at the left, the preview at the right) and a lighter band along the top.
+            rect(right-3,top,right,bottom,0x00E8962Eu,0.9);
             rect(left+3,top,right,top+unit*2+unit/3+unit*3/2+unit/2,0x00101830u,1.0);
         }
         textCentred(screen.title,(left+right)/2,top+unit/3,title_,RGB(244,244,248));

@@ -116,16 +116,16 @@ GpuWindowPresenter::~GpuWindowPresenter() {
 }
 
 void GpuWindowPresenter::show(void* window,const DisplayFrame* frame,Rect at,unsigned client_width,unsigned client_height,bool smooth,
-                              const DisplayFrame& status,Rect status_at,const DisplayFrame& extra,Rect extra_at) {
+                              const DisplayFrame& status,Rect status_at,const DisplayFrame& extra,Rect extra_at,std::uint32_t background) {
     Request request;
     request.window=window;request.at=at;request.client_width=client_width;request.client_height=client_height;request.smooth=smooth;
-    request.status=status;request.status_at=status_at;request.extra=extra;request.extra_at=extra_at;
+    request.status=status;request.status_at=status_at;request.extra=extra;request.extra_at=extra_at;request.background=background;
     if(frame)request.frame=*frame;else request.picture=renderer_picture_();
     {
         std::lock_guard guard(lock_);
         if(failure_) {auto failure=failure_;failure_=nullptr;std::rethrow_exception(failure);}
         layout_.emplace();layout_->window=window;layout_->at=at;layout_->client_width=client_width;layout_->client_height=client_height;layout_->smooth=smooth;
-        layout_->status=status;layout_->status_at=status_at;layout_->extra=extra;layout_->extra_at=extra_at; // The status line (frame rate, fast forward) on every picture.
+        layout_->status=status;layout_->status_at=status_at;layout_->extra=extra;layout_->extra_at=extra_at;layout_->background=background; // The status line (frame rate, fast forward) on every picture.
         if(next_at_) {request.present_at=*next_at_;next_at_.reset();}
         request.due=std::max(std::chrono::steady_clock::now(),request.present_at);request.free_run=free_run_;
         request.queued_us=std::chrono::duration_cast<std::chrono::microseconds>(request.due.time_since_epoch()).count();
@@ -295,6 +295,8 @@ bool GpuWindowPresenter::present(const Request& request,Vulkan::Fence& done) {
     cmd->image_barrier(target,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         VK_PIPELINE_STAGE_2_NONE,0,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT);
     VkClearValue black{};
+    black.color.float32[0]=float((request.background>>16)&255)/255.0f;black.color.float32[1]=float((request.background>>8)&255)/255.0f;
+    black.color.float32[2]=float(request.background&255)/255.0f;black.color.float32[3]=1.0f;
     cmd->clear_image(target,black);
     cmd->barrier(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT);
     // A rectangle of the source copied into one of the target, both cut to the target's area.
