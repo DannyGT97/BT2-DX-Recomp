@@ -3,6 +3,9 @@
 Replaces the toggle "60 fps battles" by one setting, **"Frame rate target"** (a drop-down), with the values **30, 60, 90 and 120** (name chosen
 by the user, 2026-12-05). **Global**: the target applies everywhere the port can make in-between pictures; where it cannot, the game's own rate stays.
 
+**Scope for now (the user, 2026-12-05): fights and the open world of Dragon Adventure only.** The menus already run at 60; story scenes and
+the rest below are left for later.
+
 ## Scope, in the order of work
 
 1. Fights and the open world (the base: 30 -> 60 exists).
