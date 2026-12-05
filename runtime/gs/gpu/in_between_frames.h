@@ -107,7 +107,9 @@ public:
     unsigned drawn=0,unpaired=0,not_fights=0,camera_cuts=0,scene_changes=0,late=0; // late: counted by the caller.
     std::atomic<unsigned> shown{0}; // Counted by whoever shows them (the caller, or on_picture on the thread).
     // Called on the thread as soon as a fight's in-between picture is drawn (its job id), to show it from there.
-    std::function<void(std::uint64_t job)> on_picture;
+    // `index` (0 first) of `count` pictures drawn for the job (the frame rate target: 1 for 60 a second, 2 for 90, 3 for 120).
+    std::function<void(std::uint64_t job,unsigned index,unsigned count)> on_picture;
+    unsigned extra_drawn=0; // The pictures after the first one of a job (the thread's).
     std::uint64_t refused_pairs=0,blended_words=0; // Changed unpack pairs left as they are, words blended (vu/vif1_blend.h).
     double waited_seconds=0; // The game's thread waiting for the frame.
     unsigned paced_waits=0; // Flips at which keepPace waited (more than 2 ms).
@@ -135,7 +137,7 @@ private:
     // frame's. A deque: the thread reads the events handed to it while the game's thread adds more.
     // `handed`: the events already handed to the thread (drawn as they came); `slot`: the keepState slot
     // holding the main renderer's state as the frame started.
-    struct Frame {std::deque<Event> events;std::size_t used=0,handed=0;std::unique_ptr<Vif1> start;bool fight=false,streamed=false;unsigned slot=0;Event& next(bool vif1);};
+    struct Frame {std::deque<Event> events;std::size_t used=0,handed=0;std::unique_ptr<Vif1> start;bool fight=false,streamed=false;unsigned slot=0,count=1;Event& next(bool vif1);};
     Frame recording_,previous_; // recording_ is the game's thread's; previous_ (the older frame) the thread's.
     std::vector<Frame> free_; // Frames the thread is done with, to record into again (under lock_).
     bool previous_fight_=false; // The game's thread's copy of the last finished frame's `fight`.
@@ -144,20 +146,22 @@ private:
     struct Held {std::uint64_t job=~0ull;bool ready=false;std::pair<unsigned,unsigned> size{};};
     std::array<Held,GpuGsBackend::held_slots> held_; // By job % held_slots (under lock_).
     // Jobs in order (the thread takes the front one with its task); `started` and `finished` count them.
-    std::deque<Job> jobs_;std::uint64_t started_=0,finished_=0;bool ready_=false;std::chrono::steady_clock::time_point ready_at_{};std::exception_ptr failure_;
+    std::deque<Job> jobs_;std::uint64_t started_=0,finished_=0,first_done_=0;bool ready_=false;std::chrono::steady_clock::time_point ready_at_{};std::exception_ptr failure_;
     std::uint64_t recent_waits_=0; // keepPace: whether each of the last 64 flips waited (newest in bit 0).
     unsigned resting_=0;           // keepPace: flips the in-between pictures still rest; read by start (the same thread).
     std::bitset<1024> rested_;std::size_t rested_at_=0; // keepPace: whether each of the last 1,024 flips rested.
     std::mutex lock_;std::condition_variable done_;
     void run(); // The task: finishes job_.
     bool draw(Frame finished,const Job& job);
+    void markFirst(const Job& job,bool ready); // The job's first picture is done (the others of the frame may still be drawn): the game's thread may look at it.
     // The frame being drawn as it comes (the thread's): the VIF1/VU1 copy it runs on, the older frame's VIF1
     // events in order and how many were used, whether the lists paired so far, the time spent.
-    struct Stream {std::optional<Vif1> vif1;std::vector<const Event*> older;std::size_t next=0;bool paired=true;double seconds=0;Split split;};
+    struct Stream {std::optional<Vif1> vif1;std::vector<const Event*> older;std::size_t next=0;bool paired=true;double seconds=0;Split split;float t=0.5f;};
     Stream stream_;
     std::vector<std::uint32_t> blended_; // The VIF1 list being run, blended (the thread's; its storage reused).
     void hand(); // The game's thread: the recorded events not yet handed go to the thread.
-    void drawEvents(const std::vector<const Event*>& events,bool first,const Vif1* start,unsigned slot); // The thread: blends and runs them.
+    void drawEvents(const std::vector<const Event*>& events,bool first,const Vif1* start,unsigned slot,float t=0.5f);
+    bool drawExtra(Frame& finished,const Job& job,unsigned index,unsigned count); // The thread: another picture of the frame, at t=(index+1)/(count+1). // The thread: blends and runs them.
     GpuGsMirror& primary_;
     GsCommandSink sink_;
     GsTextureNames names_;

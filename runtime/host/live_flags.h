@@ -16,6 +16,7 @@ inline std::atomic<bool> pause_page_active{false}; // One of the port's pages in
 inline std::atomic<unsigned> page_edges{0};         // Pressed since the page code last looked: 1 Cross, 2 Left, 4 Right (set while a page is open).
 inline std::atomic<bool> open_overlay{false};       // The port's own settings menu is asked for (a page's "Advanced settings").
 inline std::atomic<bool> modified_disc{false}; // The disc is the modified (DX) one: no HD textures (set at the start).
+inline std::atomic<unsigned> pictures_between{1}; // The in-between pictures drawn between two of the game's: 1 (60 a second), 2 (90), 3 (120); read as a frame begins.
 inline std::atomic<int> sixty_fps{-1};         // 60 fps battles: 1 on, 0 off (-1: none asked yet); the second renderer starts or ends at a flip.
 inline std::atomic<unsigned> super_sampling{0}; // The internal resolution asked for while the game runs (1, 2, 4, 8, 16; 0: none): applied at a flip.
 inline std::atomic<int> struggle_power{-1};     // What a press of Square is worth in a beam struggle, in percent of the original port's value.      // Low input lag: 1 on, 0 off.

@@ -270,7 +270,20 @@ inline MenuScreen graphics(MenuHost& host,Settings& s,std::function<void()> chan
     samples.note="Smoother edges, finer textures; 16x is the sharpest. From the next start.";
     screen.entries.push_back(samples);
     screen.entries.push_back(toggle("Widescreen",s.widescreen,changed,"16:9: the game draws a wider view. Menus and the HUD are stretched. From the next start."));
-    screen.entries.push_back(toggle("60 fps battles",s.sixty_fps,changed,"A picture between each two of the fight's 30 frames per second; the fight itself is unchanged. Applies at once. It draws every frame a second time: about 2 GB more video memory (with an 8 GB card, 8x or less is safer)."));
+    {
+        // Frame rate target: the pictures a second in fights and the open world; above 30 they are in-between pictures between the game's.
+        MenuEntry target;target.label="Frame rate target";target.kind=MenuEntry::Kind::Choice;
+        target.options={"30 (as the game)","60","90","120"};
+        static constexpr unsigned values[4]={30,60,90,120};
+        const auto index=[&s]()->unsigned {for(unsigned n=0;n<4;++n)if(values[n]==s.frame_rate_target)return n;return 0;};
+        const auto set=[&s,changed](unsigned n){if(n<4){s.frame_rate_target=values[n];s.sixty_fps=n>0;changed();}};
+        target.current=index;target.select=set;
+        const auto names=target.options;
+        target.value=[index,names]{return names[index()];};
+        target.adjust=[index,set](int direction){set((index()+(direction>0?1:3))%4);};
+        target.note="The pictures a second in fights and the open world of the adventure: the game draws 30; the others add pictures between them (the fight itself is unchanged). Applies at once. Each step draws every frame again: more video memory and work (the internal resolution lowers itself if the card cannot keep up).";
+        screen.entries.push_back(target);
+    }
     screen.entries.push_back(menuAction("More",[&host,&s,changed]{host.menu.open(graphicsMore(host,s,changed));},
         "Window size, integer scaling, variable refresh, low input lag, HD outline, depth of field, button art, frame rate display."));
     return screen;
@@ -355,7 +368,7 @@ inline MenuScreen settingsTabs(MenuHost& host,Settings& s,std::function<void()> 
     MenuTab t;
     t.name="Video";
     t.entries=choice(join(join(take(video,{"Fullscreen"}),take(more,{"Window size","Integer scaling","Variable refresh rate"})),
-                          join(take(video,{"Super-sampling","Widescreen","60 fps battles"}),take(more,{"Low input lag"}))));
+                          join(take(video,{"Super-sampling","Widescreen","Frame rate target"}),take(more,{"Low input lag"}))));
     {
         // V-sync: on, the pictures are shown at the display's refresh (even, no tearing); off, each at once (the lowest delay; tearing on a fixed display).
         MenuEntry v=toggle("V-sync",s.vsync,changed,"On: each picture waits for the display's refresh (even, without tearing). Off: each picture is shown at once, for the least delay; a fixed-rate display can tear. Applies at once.");

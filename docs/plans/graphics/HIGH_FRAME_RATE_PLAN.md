@@ -132,3 +132,14 @@ world. Order inside the work, each checked with the lab's pictures and counts (p
 2. The pictures per step (1, 2 or 3 in-between) and their blend factors; the presenter's timing for each picture.
 3. The cuts and scene changes, the memory guard and the automatic fall of the internal resolution, for several in-between pictures.
 4. The counter of frames and the debug log's lines.
+
+### Built 2026-12-05
+
+- The setting `frame_rate_target` (30, 60, 90, 120; the drop-down "Frame rate target" in Video; `sixty_fps` in older files reads as 60) and the live flag
+  `live_flags::pictures_between` (1, 2 or 3), read as each frame begins, so the target changes at once.
+- Each frame's first in-between picture is drawn as the frame comes, blended at t = 1/(n+1); the others (`drawExtra`) run the frame's recorded lists again from the
+  state it started in, blended at t = k/(n+1). The pictures are shown from the thread, each `2 fields / (n+1)` after the one before; the game's thread may look at the
+  frame when its first picture is ready (`markFirst`), not when the others are.
+- The automatic fall of the internal resolution now expects `0.87 x 30 x (n+1)` pictures a second.
+- Lab (internal resolution 2x, a fight, `tools/dx/lab.py --set frame_rate_target=<n>`): 60: 1 picture a frame, 90: 2, 120: 3, all shown, none late; the game's own
+  fights unchanged (30 flips a second). Not yet seen by the user in play; the blends at 1/4 and 3/4 and the cuts with several pictures are to be watched there.

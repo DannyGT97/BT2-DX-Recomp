@@ -16,7 +16,7 @@ draws): the game's screens, the HUD, the pause menu.
   --env       KEY=VALUE: another environment variable of the run (the port's BT2_ switches)
   --skip-intro  taps buttons at the start so the fight's opening cinematic is skipped (the fight is on from about field 1300)
   --stop-on   TEXT: stop the run a few seconds after TEXT shows in run.log (a run need not last longer than what it tests)
-  --set       settings of the run: key=value (super_sampling, sixty_fps, hd_textures, widescreen, ...)
+  --set       settings of the run: key=value (super_sampling, frame_rate_target 30/60/90/120, hd_textures, widescreen, ...)
   --disc      the disc image (default: the one in <lab>\\data)
 
 The programs of the lab run in their own folder; they are stopped when every picture has been written (or at --seconds).
@@ -80,7 +80,7 @@ def main():
         if old.is_file():
             old.unlink()
 
-    settings = {'super_sampling': '2', 'sixty_fps': '0', 'hd_textures': '0', 'widescreen': '1', 'fast_loading': '1', 'low_input_lag': '1'}
+    settings = {'super_sampling': '2', 'frame_rate_target': '30', 'hd_textures': '0', 'widescreen': '1', 'fast_loading': '1', 'low_input_lag': '1'}
     for item in args.set:
         key, value = item.split('=', 1)
         settings[key] = value
@@ -89,14 +89,15 @@ def main():
     for name in ('BT2_START_BATTLE', 'BT2_START_EPISODE', 'BT2_PAD_SCRIPT', 'BT2_QUICK_START', 'BT2_HD_TEXTURES', 'BT2_GAME_PATCHES',
                  'BT2_SIXTY_FPS', 'BT2_FAST_LOADING', 'BT2_LOW_INPUT_LAG', 'BT2_SHOT', 'BT2_RAM_DUMP', 'BT2_PLAYER_SETTINGS', 'BT2_DEBUG_CALLS', 'BT2_CALLS_LOG'):
         env.pop(name, None)
-    env.update({'BT2_VIEWER': '1', 'BT2_GPU_GS': 'on', 'BT2_VIEWER_CLOSE': '1', 'BT2_SUPER_SAMPLING': settings['super_sampling'],
+    env.update({'BT2_VIEWER_STATS': '1', 'BT2_VIEWER': '1', 'BT2_GPU_GS': 'on', 'BT2_VIEWER_CLOSE': '1', 'BT2_SUPER_SAMPLING': settings['super_sampling'],
                 'BT2_VIEWER_FULLSCREEN': '1'})
     if settings['hd_textures'] == '1':
         env['BT2_HD_TEXTURES'] = str(lab / 'data' / 'textures' / 'SLUS-21441')
     if settings['widescreen'] == '1':
         env['BT2_GAME_PATCHES'] = 'widescreen'
-    if settings['sixty_fps'] == '1':
+    if int(settings['frame_rate_target']) >= 60:
         env['BT2_SIXTY_FPS'] = '1'
+        env['BT2_FRAME_PICTURES'] = str(int(settings['frame_rate_target']) // 30 - 1)
     if settings['fast_loading'] == '1':
         env['BT2_FAST_LOADING'] = '1'
     if settings['low_input_lag'] == '1':

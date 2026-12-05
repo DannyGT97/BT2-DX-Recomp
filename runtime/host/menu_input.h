@@ -28,14 +28,14 @@ private:
     unsigned held_=0;std::uint64_t next_[8]{};
 };
 
-// The menu buttons a gamepad holds: the direction buttons or the left stick, south to confirm, east to go back.
+// The menu buttons a gamepad holds: the direction buttons or the left stick, south to confirm, north (Triangle, Y) to go back.
 inline unsigned menuButtons(const GamepadState& pad) {
     if(!pad.connected)return 0;
     unsigned held=0;
     const auto set=[&](MenuKey key,bool on){if(on)held|=1u<<unsigned(key);};
     set(MenuKey::Up,pad.held(GamepadState::Up) || pad.ly<0x40);set(MenuKey::Down,pad.held(GamepadState::Down) || pad.ly>0xC0);
     set(MenuKey::Left,pad.held(GamepadState::Left) || pad.lx<0x40);set(MenuKey::Right,pad.held(GamepadState::Right) || pad.lx>0xC0);
-    set(MenuKey::Confirm,pad.held(GamepadState::South));set(MenuKey::Back,pad.held(GamepadState::East));
+    set(MenuKey::Confirm,pad.held(GamepadState::South));set(MenuKey::Back,pad.held(GamepadState::North)); // Triangle (Y on an Xbox pad) goes back, as in the game.
     set(MenuKey::PrevTab,pad.held(GamepadState::LeftShoulder));set(MenuKey::NextTab,pad.held(GamepadState::RightShoulder));
     return held;
 }

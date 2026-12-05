@@ -628,6 +628,7 @@ int main(int argc, char** argv) {
             };
             // Started at the beginning when the setting is on, and while playing when the player switches it on (below, at a flip).
             static const auto begin_in_between = [&](const char* sixty) {
+                if (const char* pictures = std::getenv("BT2_FRAME_PICTURES")) live_flags::pictures_between = std::clamp(unsigned(std::atoi(pictures)), 1u, 3u); // Tool runs: the pictures between two of the game's.
                 if (std::getenv("BT2_VIF1_DUMP") || std::getenv("BT2_VIF1_REPLACE")) throw std::runtime_error("BT2_SIXTY_FPS excludes BT2_VIF1_DUMP and BT2_VIF1_REPLACE");
                 in_between = std::make_unique<InBetweenFrames>(gpu_mirror, runtime.vif1, live_flags::super_sampling.load() ? live_flags::super_sampling.load() : super_sampling,
                                                                std::getenv("BT2_HD_TEXTURES") != nullptr || std::getenv("BT2_TEXTURE_OVERRIDES") != nullptr,
@@ -690,12 +691,15 @@ int main(int argc, char** argv) {
                 };
                 // On the in-between thread: its picture to the presenter a field after its flip's own, unless a later flip's
                 // picture went out first (never out of order) or they do not keep up.
-                in_between->on_picture = [](std::uint64_t job) {
+                in_between->on_picture = [](std::uint64_t job, unsigned index, unsigned count) {
                     if (!sixty_fps::direct || !sixty_fps::keeping_up) return;
                     if (viewer.covered()) return; // The saving cover (probe/autosave.h): the in-between pictures would show through it.
                     if (sixty_fps::shown_main_flip != sixty_fps::job_flip[job % sixty_fps::job_flip.size()]) return;
-                    const auto field = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(FramePacer::field_seconds));
-                    if (gpu_mirror.presentPictureOf(in_between->renderer(), field)) {++in_between->shown;sixty_fps::direct_shown = true;++sixty_fps::direct_pictures;}
+                    // The pictures of a frame are spread over the two fields between two of the game's pictures: each one later than the
+                    // one before by that time divided by the number of pictures plus one (a field for one picture: 60 a second).
+                    (void)index;
+                    const auto spacing = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(FramePacer::field_seconds * 2.0 / double(count + 1)));
+                    if (gpu_mirror.presentPictureOf(in_between->renderer(), spacing)) {++in_between->shown;sixty_fps::direct_shown = true;++sixty_fps::direct_pictures;}
                 };
                 std::cerr << "60 fps battles: in-between pictures on" << (in_between->replay_only ? " (replay check)" : "") << std::endl;
             };
@@ -802,7 +806,7 @@ int main(int argc, char** argv) {
                             const unsigned long long presented = viewer.presentedCount();
                             const double rate = presented >= window_presented ? double(presented - window_presented) / window_s : 0;
                             const bool active = in_between->drawn >= window_drawn + 15;
-                            degrade.unfit = (!sixty_fps::keeping_up || (active && presented && rate < 52)) ? degrade.unfit + 1 : 0;
+                            degrade.unfit = (!sixty_fps::keeping_up || (active && presented && rate < 0.87 * 30.0 * (live_flags::pictures_between.load() + 1))) ? degrade.unfit + 1 : 0;
                             window_at = std::chrono::steady_clock::now();window_presented = presented;window_drawn = in_between->drawn;
                         }
                         if (debug_log::enabled() && flip % 300 == 0)
@@ -1024,6 +1028,7 @@ int main(int argc, char** argv) {
                     }
                     if (flip % 120 == 0) {
                         const double wall = std::chrono::duration<double>(t2 - window_start).count();
+                        if (in_between) std::cerr << "In-between pictures at flip " << flip << ": drawn " << in_between->drawn << ", extra " << in_between->extra_drawn << ", shown " << in_between->shown.load() << ", late " << in_between->late << std::endl;
                         {const auto vram = video_memory::query();if (vram.known) std::cerr << "VRAM " << (vram.used >> 20) << " of " << (vram.budget >> 20) << " MB at flip " << flip << std::endl;}
                         std::cerr << std::dec << "Viewer stats at flip " << flip << ": " << 120 / wall << " flips/s, " << (runtime.vblank_deliveries - window_fields) / wall
                             << " fields/s; per flip " << wall / 120 * 1000 << " ms (slowest " << slowest_s * 1000 << " ms, " << late << " over 20.9 ms), work " << (wall - ((pacer ? pacer->waited_seconds : 0) - waited_at_window)) / 120 * 1000 << " ms, of it scanout " << scanout_s / 120 * 1000 << " ms, show " << present_s / 120 * 1000

@@ -114,7 +114,7 @@ void definePages() {
     Row edges;
     edges.text=[]{const Settings* s=settings_?settings_():nullptr;static const char* names[3]={"Off","Medium","High"};return std::string("Edge smoothing: ")+(s?(sizeOf(*s)==2?"-":names[smoothingOf(*s)]):"?");};
     edges.change=[](int d){change_([d](Settings& s){if(sizeOf(s)!=2)setResolution(s,sizeOf(s),(smoothingOf(s)+(d>0?1:2))%3);});};
-    pages[1].rows={toggle("Full screen",&Settings::fullscreen),toggle("V-sync",&Settings::vsync),toggle("60 fps battles",&Settings::sixty_fps),
+    pages[1].rows={toggle("Full screen",&Settings::fullscreen),toggle("V-sync",&Settings::vsync),
                    toggle("Low input lag",&Settings::low_input_lag),size,edges};
     pages[2].rows={volume("Master volume",&Settings::master_volume),volume("Music",&Settings::music_volume),
                    volume("Voices",&Settings::voice_volume),volume("Effects",&Settings::effects_volume)};

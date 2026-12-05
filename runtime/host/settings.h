@@ -27,7 +27,8 @@ struct Settings {
     bool widescreen=false;          // The game's 16:9 patch (ee/game_patches.h), from the next start.
     bool hd_outline=true;           // Super-sampled: the ink outline per sample (the native pass ink-edges, gs/gpu/native/), from the next start.
     bool light_depth_of_field=false; // The fights' distance blur at a quarter (the native pass dof-weight, gs/gpu/native/), from the next start.
-    bool sixty_fps=false;           // 60 fps battles: pictures between the fight's frames (gs/gpu/in_between_frames.h), from the next start.
+    unsigned frame_rate_target=30;  // The pictures a second in fights and the open world: 30 (the game's), 60, 90 or 120 (in-between pictures, gs/gpu/in_between_frames.h). Applies at once.
+    bool sixty_fps=false;           // Derived: the target is above 30 (the files of before the target have this alone). 60 fps battles: pictures between the fight's frames (gs/gpu/in_between_frames.h), from the next start.
     bool playstation_buttons=true;  // HD textures: the pack's PlayStation button art (pack 2's "Original Buttons"), else its Xbox art. From the next start.
     InputMapping mapping;           // Keys and gamepad buttons of the PS2 buttons.
     // Fast forward: a key (virtual-key code, 0 for none) and a gamepad button (Count for none), held
@@ -78,6 +79,7 @@ struct Settings {
            <<"\nfast_forward_button = "<<buttonName(fast_forward_button)<<"\nfast_forward_toggle = "<<fast_forward_toggle<<"\nfast_loading = "<<fast_loading<<"\nquick_start = "<<quick_start<<"\nstruggle_buttons = "<<struggle_buttons
            <<"\noverlay_start_select = "<<overlay_start_select<<"\nsecond_controller = "<<second_controller<<"\nmemory_card = "<<memory_card
            <<"\nonline_port = "<<online_port<<"\nonline_address = "<<online_address<<"\nonline_delay = "<<online_delay<<"\nonline_upnp = "<<online_upnp<<"\n";
+        out<<"frame_rate_target = "<<frame_rate_target<<"\n";
         out<<"quick_saving = "<<quick_saving<<"\ndistance_blur = "<<distance_blur<<"\ntexture_dump = "<<texture_dump<<"\nsmooth_filter = "<<smooth_filter<<"\ndisplay = "<<display<<"\nhd_budget = "<<hd_budget<<"\nvsync = "<<vsync<<"\nstruggle_power = "<<struggle_power<<"\ndebug_calls = "<<debug_calls<<"\ndebug_log = "<<debug_log<<"\nquad_scanout = "<<quad_scanout<<"\nwindow_width = "<<window_width<<"\nwindow_height = "<<window_height<<"\n";
         for(unsigned n=0;n<16;++n)out<<"key_"<<PadScript::names[n]<<" = "<<unsigned(mapping.keys[n])<<"\n";
         for(unsigned n=0;n<16;++n)out<<"button_"<<PadScript::names[n]<<" = "<<buttonName(mapping.buttons[n])<<"\n";
@@ -123,7 +125,12 @@ struct Settings {
             else if(key=="widescreen")s.widescreen=number(0,1);
             else if(key=="hd_outline")s.hd_outline=number(0,1);
             else if(key=="light_depth_of_field")s.light_depth_of_field=number(0,1);
-            else if(key=="sixty_fps")s.sixty_fps=number(0,1);
+            else if(key=="sixty_fps") {s.sixty_fps=number(0,1);if(s.sixty_fps && s.frame_rate_target==30)s.frame_rate_target=60;} // A file of before the target.
+            else if(key=="frame_rate_target") {
+                s.frame_rate_target=number(30,120);
+                if(s.frame_rate_target!=30 && s.frame_rate_target!=60 && s.frame_rate_target!=90 && s.frame_rate_target!=120)throw std::runtime_error("Setting frame_rate_target is not 30, 60, 90 or 120: "+value);
+                s.sixty_fps=s.frame_rate_target>=60;
+            }
             else if(key=="playstation_buttons")s.playstation_buttons=number(0,1);
             else if(key=="super_sampling") {
                 s.super_sampling=number(1,16);

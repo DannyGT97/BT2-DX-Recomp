@@ -1,4 +1,5 @@
 #include "gs/gpu/in_between_frames.h"
+#include "host/live_flags.h"
 #include "host/thread_priority.h"
 #include "host/thread_time.h"
 #include <algorithm>
@@ -55,7 +56,9 @@ void InBetweenFrames::run() {
     try {ready=draw(std::move(job.frame),job);}
     catch(...) {failure=std::current_exception();}
     {
-        std::lock_guard<std::mutex> hold(lock_);ready_=ready;if(ready)ready_at_=std::chrono::steady_clock::now();if(failure && !failure_)failure_=failure;++finished_;
+        std::lock_guard<std::mutex> hold(lock_);
+        if(first_done_<=job.id) {ready_=ready;if(ready)ready_at_=std::chrono::steady_clock::now();first_done_=job.id+1;} // Else markFirst did it.
+        if(failure && !failure_)failure_=failure;++finished_;
         held_[job.id%held_.size()]=Held{job.id,ready && !failure,picture_};
     }
     done_.notify_all();
@@ -101,7 +104,7 @@ void InBetweenFrames::keepPace() {
 
 bool InBetweenFrames::busy() {
     std::lock_guard<std::mutex> hold(lock_);
-    return finished_<started_;
+    return first_done_<started_;
 }
 
 bool InBetweenFrames::keepsUp(bool late) {
@@ -111,7 +114,7 @@ bool InBetweenFrames::keepsUp(bool late) {
 
 bool InBetweenFrames::ready() {
     std::lock_guard<std::mutex> hold(lock_);
-    return finished_==started_ && !failure_ && ready_;
+    return first_done_==started_ && !failure_ && ready_;
 }
 
 void InBetweenFrames::start(bool fight,const Vif1& vif1,const std::array<std::uint64_t,15>& privileged,unsigned crt_mode,unsigned field,unsigned next_slot) {
@@ -166,11 +169,13 @@ void InBetweenFrames::hand() {
     for(std::size_t n=f.handed;n<f.used;++n)events.push_back(&f.events[n]);
     if(events.empty())return;
     const bool first=!f.streamed;
+    if(first)f.count=std::clamp(live_flags::pictures_between.load(),1u,3u); // The frame rate target as the frame begins.
+    const float t=1.0f/float(f.count+1);
     f.streamed=true;f.handed=f.used;
     // Its failure is the frame's (wait rethrows it); nothing is drawn after one.
-    thread_.pushTask([this,events=std::move(events),first,start=f.start.get(),slot=f.slot] {
+    thread_.pushTask([this,events=std::move(events),first,start=f.start.get(),slot=f.slot,t] {
         {std::lock_guard<std::mutex> hold(lock_);if(failure_)return;}
-        try {drawEvents(events,first,start,slot);}
+        try {drawEvents(events,first,start,slot,t);}
         catch(...) {std::lock_guard<std::mutex> hold(lock_);if(!failure_)failure_=std::current_exception();}
     });
 }
@@ -190,13 +195,13 @@ void InBetweenFrames::send(std::span<const std::uint8_t> data) {
 // VIF1/VU1 as the frame started and drawn over the main renderer's GS state as it started. The VIF1 transfers
 // pair in order and each pair must pair code for code; no in-between picture across a camera cut
 // (vu/vif1_blend.h). Once a pair fails the rest runs as it is (that picture is not shown).
-void InBetweenFrames::drawEvents(const std::vector<const Event*>& events,bool first,const Vif1* start,unsigned slot) {
+void InBetweenFrames::drawEvents(const std::vector<const Event*>& events,bool first,const Vif1* start,unsigned slot,float t) {
     using Clock=std::chrono::steady_clock;
     const auto since=[](Clock::time_point from){return std::chrono::duration<double>(Clock::now()-from).count();};
     const auto begin=Clock::now();
     const double begin_processor=threadProcessorSeconds();
     if(first) {
-        stream_=Stream{};
+        stream_=Stream{};stream_.t=t;
         for(std::size_t n=0;n<previous_.used;++n)if(previous_.events[n].vif1)stream_.older.push_back(&previous_.events[n]);
         stream_.vif1.emplace(*start);stream_.vif1->vu.hash_kicks=false; // The game's output alone is hashed.
         mirror_.takeState(primary_,slot);
@@ -222,7 +227,7 @@ void InBetweenFrames::drawEvents(const std::vector<const Event*>& events,bool fi
             else if(cameraTurn(*pairing,older->words,e->words)<0.906f) {++camera_cuts;stream_.paired=false;}
             else {
                 std::size_t refused=0,words=0;
-                blendVif1(blended_,*pairing,older->words,e->words,scan_replay?1.0f:0.5f,&words,nullptr,&refused);mid=true;
+                blendVif1(blended_,*pairing,older->words,e->words,scan_replay?1.0f:stream_.t,&words,nullptr,&refused);mid=true;
                 refused_pairs+=refused;blended_words+=words;
                 if(!sameScene(refused,pairing->pairs.size())) {++scene_changes;stream_.paired=false;mid=false;} // vu/vif1_blend.h
             }
@@ -237,6 +242,30 @@ void InBetweenFrames::drawEvents(const std::vector<const Event*>& events,bool fi
     stream_.split.finish+=since(submit_begin);
     stream_.seconds+=since(begin);
     stream_.split.processor+=threadProcessorSeconds()-begin_processor;
+}
+
+// On the thread, after the frame's first picture: the frame's lists run again from the state it started in, blended with the older
+// frame's at t, and the picture given to be shown (nothing when they do not pair as they did the first time).
+bool InBetweenFrames::drawExtra(Frame& finished,const Job& job,unsigned index,unsigned count) {
+    std::vector<const Event*> events;
+    for(std::size_t n=0;n<finished.used;++n)events.push_back(&finished.events[n]);
+    drawEvents(events,true,finished.start.get(),finished.slot,float(index+1)/float(count+1));
+    if(!(finished.fight && stream_.paired && !stream_.older.empty() && stream_.next==stream_.older.size()))return false;
+    picture_=mirror_.vsync(job.privileged,job.crt_mode,job.field);
+    if(picture_.first==0)return false;
+    ++extra_drawn;
+    if(on_picture)on_picture(job.id,index,count);
+    return true;
+}
+
+void InBetweenFrames::markFirst(const Job& job,bool ready) {
+    {
+        std::lock_guard<std::mutex> hold(lock_);
+        ready_=ready;if(ready)ready_at_=std::chrono::steady_clock::now();
+        first_done_=std::max(first_done_,job.id+1);
+        held_[job.id%held_.size()]=Held{job.id,ready && !failure_,picture_};
+    }
+    done_.notify_all();
 }
 
 // On the thread, at the newer frame's flip: the in-between picture drawn as the frame came, or else the
@@ -260,7 +289,7 @@ bool InBetweenFrames::draw(Frame finished,const Job& job) {
             picture_=mirror_.vsync(job.privileged,job.crt_mode,job.field);
             ready=picture_.first!=0;
             if(ready)mirror_.holdPicture(unsigned(job.id%GpuGsBackend::held_slots)); // Shown a field later in delayed fights.
-            if(ready && on_picture)on_picture(job.id);
+            if(ready && on_picture)on_picture(job.id,0,finished.count);
         }
         if(ready) {
             ++drawn;
@@ -270,6 +299,11 @@ bool InBetweenFrames::draw(Frame finished,const Job& job) {
             split.take+=stream_.split.take;split.blend+=stream_.split.blend;split.run+=stream_.split.run;
             split.finish+=stream_.split.finish+finishing;
             split.processor+=stream_.split.processor+threadProcessorSeconds()-begin_processor;
+            // The other pictures of the frame (the frame rate target: 90 and 120), each drawn again from the frame's recorded lists.
+            if(finished.count>1) {
+                markFirst(job,true);
+                for(unsigned index=1;index<finished.count;++index)drawExtra(finished,job,index,finished.count);
+            }
         } else ++(finished.fight?unpaired:not_fights);
     } else {
         if(!replay_only)++(finished.fight?unpaired:not_fights);

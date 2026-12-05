@@ -228,7 +228,8 @@ private:
         live_flags::variable_refresh=(settings.variable_refresh || !settings.vsync)?1:0; // V-sync off presents at once, as variable refresh does.
         live_flags::low_input_lag=settings.low_input_lag?1:0;
         live_flags::super_sampling=settings.super_sampling;
-        live_flags::sixty_fps=settings.sixty_fps?1:0;
+        live_flags::sixty_fps=settings.frame_rate_target>=60?1:0;
+        live_flags::pictures_between=std::max(1u,settings.frame_rate_target/30-1);
         live_flags::struggle_power=int(settings.struggle_power);
         live_flags::smooth_filter=settings.smooth_filter?1:0;
         if(live_flags::changed)live_flags::changed();

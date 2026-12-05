@@ -106,16 +106,16 @@ public:
         }
         const std::string& note=!prompt.empty()?prompt:chosen.note;
         if(!note.empty())noteLines(note,!prompt.empty()?RGB(255,225,120):RGB(150,150,164));
-        // The buttons, as on the console: the cross at the left of the middle, the circle to its right.
+        // The buttons, as on the console: the cross at the left of the middle, the triangle to its right.
         const int by=h-unit*3;
         hint(Symbol::Cross,"Enter",w*34/100,by,unit);
-        if(!first || screen.first_look)hint(Symbol::Circle,"Back",w*58/100,by,unit);
+        if(!first || screen.first_look)hint(Symbol::Triangle,"Back",w*58/100,by,unit);
         DisplayFrame frame;frame.width=width;frame.height=height;frame.bgra.assign(bits_,bits_+std::size_t(width)*height);
         return frame;
     }
 
 private:
-    enum class Symbol {Cross,Circle};
+    enum class Symbol {Cross,Circle,Triangle};
 
     // The dark look's pieces (the user, 2026-11-12: the online page's direction, refined, for every launcher page and the
     // in-game menu). A rectangle with cut corners, filled, its edge, and a soft glow around it.
@@ -168,7 +168,7 @@ private:
         if(!note.empty())noteLines(note,!prompt.empty()?RGB(255,225,120):RGB(150,150,164));
         const int by=h-unit*3;
         hint(Symbol::Cross,"Enter",w*34/100,by,unit);
-        if(back)hint(Symbol::Circle,"Back",w*58/100,by,unit);
+        if(back)hint(Symbol::Triangle,"Back",w*58/100,by,unit);
     }
     // A first-look screen with a row of cards (MenuEntry::card; the online page and the settings): black, the logo and
     // the heading, the cards side by side (cut corners, a light top; the chosen one lit, edged in pulsing light blue with a
@@ -437,7 +437,7 @@ private:
             for(std::size_t i=0;i<lines.size() && i<2;++i,ny+=unit*4/5)text(fit(lines[i],note_,room_w),left+pad,ny,note_,!prompt.empty()?RGB(255,225,120):RGB(176,186,204));
         }
         rect(left+pad,bottom-unit*7/4,right-pad,bottom-unit*7/4+1,0x006C7C98u,0.5);
-        text(side_?(has_tabs?"Arrows: move   Enter: choose   Esc: back   Q / E: tab":"Arrows: move   Enter: choose   Esc: back"):"D-pad: move    Cross / Enter: choose    Circle / Esc: back    L1 / R1 (Q / E): tab",left+pad,bottom-unit*3/2,note_,RGB(190,198,214));
+        text(side_?(has_tabs?"Arrows: move   Enter: choose   Esc: back   Q / E: tab":"Arrows: move   Enter: choose   Esc: back"):"D-pad: move    Cross / Enter: choose    Triangle / Esc: back    L1 / R1 (Q / E): tab",left+pad,bottom-unit*3/2,note_,RGB(190,198,214));
         DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
         return frame;
     }
@@ -502,7 +502,7 @@ private:
         if(!note.empty())noteLines(note,!prompt.empty()?RGB(255,225,120):RGB(170,170,184));
         const int by=h-unit*3;
         hint(Symbol::Cross,"Enter",w*34/100,by,unit);
-        hint(Symbol::Circle,"Back",w*58/100,by,unit);
+        hint(Symbol::Triangle,"Back",w*58/100,by,unit);
         DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
         return frame;
     }
@@ -539,7 +539,7 @@ private:
         if(first_row>0)triangle(w/2,top-size*15/10,unit/3,true,RGB(50,90,230));
         const int by=h-unit*3;
         hint(Symbol::Cross,"Enter",w*34/100,by,unit);
-        hint(Symbol::Circle,"Back",w*58/100,by,unit);
+        hint(Symbol::Triangle,"Back",w*58/100,by,unit);
         DisplayFrame frame;frame.width=width_;frame.height=height_;frame.bgra.assign(bits_,bits_+std::size_t(width_)*height_);
         return frame;
     }
@@ -727,9 +727,12 @@ private:
     // A button's symbol and its label.
     void hint(Symbol symbol,const char* label,int x,int y,int unit) {
         const int size=unit*3/10,cy=y+unit*3/7;
-        const COLORREF colour=symbol==Symbol::Cross?RGB(150,160,235):RGB(240,90,90);
+        const COLORREF colour=symbol==Symbol::Cross?RGB(150,160,235):symbol==Symbol::Triangle?RGB(90,200,150):RGB(240,90,90);
         const HPEN pen=CreatePen(PS_SOLID,std::max(unit/10,2),colour);const HGDIOBJ old_pen=SelectObject(dc_,pen),old_brush=SelectObject(dc_,GetStockObject(NULL_BRUSH));
         if(symbol==Symbol::Cross) {MoveToEx(dc_,x-size,cy-size,nullptr);LineTo(dc_,x+size,cy+size);MoveToEx(dc_,x+size,cy-size,nullptr);LineTo(dc_,x-size,cy+size);}
+        else if(symbol==Symbol::Triangle) { // Green, as on the console.
+            MoveToEx(dc_,x,cy-size-1,nullptr);LineTo(dc_,x+size+1,cy+size);LineTo(dc_,x-size-1,cy+size);LineTo(dc_,x,cy-size-1);
+        }
         else Ellipse(dc_,x-size,cy-size,x+size,cy+size);
         SelectObject(dc_,old_pen);SelectObject(dc_,old_brush);DeleteObject(pen);
         text(label,x+unit*2/3,y-unit/12,hint_,RGB(226,226,232));
