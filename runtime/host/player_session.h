@@ -55,6 +55,8 @@ public:
         }
     }
     bool fastForward() const {return fast_;}
+    // A setting changed by the port's page in the game's pause menu: applied (and saved) as the settings menu does.
+    void change(const std::function<void(Settings&)>& edit) {edit(settings);apply();}
     // The picture under the in-game menu when it opens; without it, the last picture given to shown().
     // Set when pictures are shown on the GPU, which then reads the last one back only for the menu.
     std::function<DisplayFrame()> picture_source;
@@ -86,15 +88,21 @@ public:
         const auto players=assignPlayers(input_.gamepads());
         const auto& pad=players.one;
         const bool keyboard=focused && !(settings.second_controller && players.keyboard_two); // The keyboard plays port 2 then.
-        // The "Settings" row of the game's pause menu (probe/pause_settings.h) chosen with Cross opens the menu too.
-        const bool cross_now=mapInput(settings.mapping,masked(pad),[keyboard](std::uint8_t key){return keyboard && HostInput::keyDown(key);}).pressed&(1u<<14);
-        const bool row_confirmed=!online && live_flags::settings_row_selected.load() && cross_now && !cross_before_;
-        cross_before_=cross_now;
-        if(row_confirmed || trigger_.update(pad,focused && HostInput::keyDown(VK_ESCAPE),settings.overlay_start_select)) {
+        // The port's pages in the game's pause menu (probe/pause_settings.h): while one is open the presses of Cross, Left and Right
+        // are the page's (kept from the game), noted here as edges.
+        const bool page_open=!online && live_flags::pause_page_active.load();
+        {
+            const std::uint16_t now=mapInput(settings.mapping,masked(pad),[keyboard](std::uint8_t key){return keyboard && HostInput::keyDown(key);}).pressed&page_keys;
+            const std::uint16_t fresh=std::uint16_t(now&~page_keys_before_);
+            page_keys_before_=now;
+            if(page_open && fresh)live_flags::page_edges|=unsigned((fresh&(1u<<14)?1u:0u)|(fresh&(1u<<7)?2u:0u)|(fresh&(1u<<5)?4u:0u));
+        }
+        const bool overlay_asked=!online && live_flags::open_overlay.exchange(false);
+        if(overlay_asked || trigger_.update(pad,focused && HostInput::keyDown(VK_ESCAPE),settings.overlay_start_select)) {
             if(online) {openOnlineMenu();return {};}
             setFast(false);
             live_=std::make_unique<OverlayMenu>(settings,path_,window_,input_,[this]{apply();});
-            debug_log::event(row_confirmed?"The in-game menu opened from the pause menu":"The in-game menu opened");
+            debug_log::event(overlay_asked?"The in-game menu opened from the pause menu":"The in-game menu opened");
             return {};
         }
         const bool fast_button=settings.fast_forward_button<GamepadState::Count && pad.connected && pad.held(GamepadState::Button(settings.fast_forward_button));
@@ -108,6 +116,7 @@ public:
         const auto seen_mapped=mapInput(settings.mapping,masked(seen_pad),[keyboard,&seen](std::uint8_t key){return keyboard && key && seen.keys[key];});
         mapped.pressed=latch_.field(mapped.pressed,std::uint16_t(seen_mapped.pressed|mapped.pressed));
         // What was held when the menu closed (the button that confirmed Resume) reaches the game only after its release.
+        if(page_open)mapped.pressed&=std::uint16_t(~page_keys);
         if(swallow_) {if(mapped.pressed)mapped.pressed=0;else swallow_=false;}
         if(debug_log::enabled())countInput(pad,seen.pads.empty()?0u:seen.pads.front(),mapped.pressed);
         return mapped;
@@ -165,7 +174,8 @@ public:
 
 private:
     std::string path_;ViewerWindow& window_;HostInput& input_;AudioMixer& mixer_;FramePacer* pacer_;
-    OverlayTrigger trigger_;FastForward fast_switch_;bool fast_=false,swallow_=false,cross_before_=false;
+    OverlayTrigger trigger_;FastForward fast_switch_;bool fast_=false,swallow_=false;std::uint16_t page_keys_before_=0;
+    static constexpr std::uint16_t page_keys=(1u<<14)|(1u<<7)|(1u<<5); // Cross, Left, Right (PadScript bits).
     PressLatch latch_;
     unsigned pause_test_field_=0,pause_test_ms_=0,fields_=0;std::string pause_test_picture_;
     std::string frame_rate_,online_status_;

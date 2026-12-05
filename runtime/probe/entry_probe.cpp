@@ -1056,6 +1056,8 @@ int main(int argc, char** argv) {
                     unsigned wanted = live_flags::super_sampling.load();
                     if (wanted && degrade.cap) wanted = std::min(wanted, degrade.cap); // Lowered by itself (above).
                     if (wanted && wanted != current_samples) {
+                        // The new rate can take seconds to come up (pipelines, memory): the last picture stays with a note meanwhile.
+                        if (player && viewer_mode) viewer.showStatusNow("Applying the new resolution...");
                         try {
                             gpu_mirror.setSuperSampling(wanted);
                             if (in_between) in_between->setSuperSampling(wanted);
@@ -1254,7 +1256,9 @@ int main(int argc, char** argv) {
         {
             const char* saving = std::getenv("BT2_QUICK_SAVING");
             const bool answer = saving && std::string_view(saving) == "1" && !std::getenv("BT2_NET");
-            if (viewer_mode && !std::getenv("BT2_NET")) pause_settings::install(runtime); // A Settings line in the game's pause menus.
+            if (viewer_mode && !std::getenv("BT2_NET"))
+                pause_settings::install(runtime, [] () -> const Settings* {return player ? &player->settings : nullptr;},
+                                        [](const std::function<void(Settings&)>& edit) {if (player) player->change(edit);}); // Pages in the game's pause menus.
             if (answer || debug_log::enabled() || std::getenv("BT2_CALLS_LOG") || std::getenv("BT2_RAM_DUMP") || std::getenv("BT2_SHOT"))
                 autosave::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {
                     // The question boxes stay out of the picture: the window keeps the picture from before they opened (the oldest of the ring above).
