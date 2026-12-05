@@ -11,7 +11,7 @@ Then **the in-game menu opens straight into the settings** (the ways out in a la
 with the game paused, in the game's pause-box blue with a rounded white edge; **the resolution per target remembered between sessions**
 (`user/auto-resolution`), so the first fight starts at it. Waiting for the user's try in play (fights and the open world, changing the target while playing; the menu).
 Gate in this checkout (DX disc only, no PCSX2 captures): the battle run against its DX baseline, the comparisons skipped with the
-reason, `native-services` updated; `python: audio` needs `scipy` (not installed; the user's word) ([December history](2026-12.md)).
+reason, `native-services` updated; `python: audio` passes since `scipy` was installed (the user's word, 2026-12-05); the user is getting the retail disc image, for the retail baseline and, with PCSX2's captures, the comparisons ([December history](2026-12.md)).
 
 Before it (2026-11-28): **the game starts without a sound device** ([issue 5](https://github.com/oric212/BT2-Recomp/issues/5): with no playback device the run goes on in silence and logs "Sound off"; the HD textures named in the report were not the cause) ([November history](2026-11.md)). Gate: passed (31/31, battle hash `aeff76be1011da3b`).
 
