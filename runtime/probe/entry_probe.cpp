@@ -14,6 +14,7 @@
 #include "host/video_memory.h"
 #include "host/debug_log.h"
 #include "autosave.h"
+#include "pause_settings.h"
 #include "host/audio_device.h"
 #include "host/early_picture.h"
 #include "host/frame_pacer.h"
@@ -1253,6 +1254,7 @@ int main(int argc, char** argv) {
         {
             const char* saving = std::getenv("BT2_QUICK_SAVING");
             const bool answer = saving && std::string_view(saving) == "1" && !std::getenv("BT2_NET");
+            if (viewer_mode && !std::getenv("BT2_NET")) pause_settings::install(runtime); // A Settings line in the game's pause menus.
             if (answer || debug_log::enabled() || std::getenv("BT2_CALLS_LOG") || std::getenv("BT2_RAM_DUMP") || std::getenv("BT2_SHOT"))
                 autosave::install(runtime, {[](bool on) {if (pacer) pacer->starting_run = on;}, [viewer_mode](bool on) {
                     // The question boxes stay out of the picture: the window keeps the picture from before they opened (the oldest of the ring above).

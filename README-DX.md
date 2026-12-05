@@ -13,6 +13,8 @@ Fork of [BT2 Recomp](https://github.com/oric212/BT2-Recomp) by **oric212**, who 
 
 **2. A tabbed in-game settings menu** (Start + Select, or Escape), drawn over the running game: Video, Effects, Audio, UI, Controls, Misc, Tech. Most video settings apply at once, without restarting: internal resolution (1x, 2x, 4x the original picture) and edge smoothing, window size, display, full screen, V-sync, variable refresh rate, low input lag, 2D filtering, distance blur, outline, aspect ratio and **60 fps battles**. Settings the port cannot change yet are shown greyed out.
 
+**2b. "Settings" in the game's own pause menus.** Every pause menu (versus, story, training...) gets one more line, "Settings", drawn by the game itself with its font and frame; choosing it with Cross opens the settings menu. (`runtime/probe/pause_settings.cpp`: the pause menus are static row tables in the game's data; the port moves each to a free place with an extra row.)
+
 **3. Quick saving (autosave).** When the game asks "Save game data?" (and the overwrite question), the port answers Yes by itself, keeps the last picture on screen so no dialog shows, and draws a small saving icon at the bottom right. Off by default; setting "Quick saving" in Misc.
 
 **4. 60 fps battles that adapt.** If the graphics card cannot draw every frame twice, or its video memory runs low, the internal resolution steps down by itself until it can, and comes back afterwards.

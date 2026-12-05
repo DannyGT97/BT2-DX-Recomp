@@ -86,11 +86,15 @@ public:
         const auto players=assignPlayers(input_.gamepads());
         const auto& pad=players.one;
         const bool keyboard=focused && !(settings.second_controller && players.keyboard_two); // The keyboard plays port 2 then.
-        if(trigger_.update(pad,focused && HostInput::keyDown(VK_ESCAPE),settings.overlay_start_select)) {
+        // The "Settings" row of the game's pause menu (probe/pause_settings.h) chosen with Cross opens the menu too.
+        const bool cross_now=mapInput(settings.mapping,masked(pad),[keyboard](std::uint8_t key){return keyboard && HostInput::keyDown(key);}).pressed&(1u<<14);
+        const bool row_confirmed=!online && live_flags::settings_row_selected.load() && cross_now && !cross_before_;
+        cross_before_=cross_now;
+        if(row_confirmed || trigger_.update(pad,focused && HostInput::keyDown(VK_ESCAPE),settings.overlay_start_select)) {
             if(online) {openOnlineMenu();return {};}
             setFast(false);
             live_=std::make_unique<OverlayMenu>(settings,path_,window_,input_,[this]{apply();});
-            debug_log::event("The in-game menu opened");
+            debug_log::event(row_confirmed?"The in-game menu opened from the pause menu":"The in-game menu opened");
             return {};
         }
         const bool fast_button=settings.fast_forward_button<GamepadState::Count && pad.connected && pad.held(GamepadState::Button(settings.fast_forward_button));
@@ -161,7 +165,7 @@ public:
 
 private:
     std::string path_;ViewerWindow& window_;HostInput& input_;AudioMixer& mixer_;FramePacer* pacer_;
-    OverlayTrigger trigger_;FastForward fast_switch_;bool fast_=false,swallow_=false;
+    OverlayTrigger trigger_;FastForward fast_switch_;bool fast_=false,swallow_=false,cross_before_=false;
     PressLatch latch_;
     unsigned pause_test_field_=0,pause_test_ms_=0,fields_=0;std::string pause_test_picture_;
     std::string frame_rate_,online_status_;

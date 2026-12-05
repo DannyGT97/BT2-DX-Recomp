@@ -11,6 +11,7 @@ inline std::atomic<int> outline{-1};            // The HD outline (the native pa
 inline std::atomic<int> variable_refresh{-1};   // Variable refresh rate: 1 on, 0 off.
 inline std::atomic<int> smooth_filter{-1};      // The picture always filtered when stretched: 1 yes, 0 as the stretch requires.
 inline std::atomic<int> low_input_lag{-1};
+inline std::atomic<bool> settings_row_selected{false}; // The pause menu's "Settings" row is the chosen one (probe/pause_settings.h).
 inline std::atomic<bool> modified_disc{false}; // The disc is the modified (DX) one: no HD textures (set at the start).
 inline std::atomic<int> sixty_fps{-1};         // 60 fps battles: 1 on, 0 off (-1: none asked yet); the second renderer starts or ends at a flip.
 inline std::atomic<unsigned> super_sampling{0}; // The internal resolution asked for while the game runs (1, 2, 4, 8, 16; 0: none): applied at a flip.
